@@ -1,0 +1,82 @@
+import {
+  pgTable,
+  uuid,
+  text,
+  integer,
+  real,
+  boolean,
+  timestamp,
+  pgEnum,
+  jsonb,
+} from "drizzle-orm/pg-core";
+
+// Enums
+export const gameModeEnum = pgEnum("game_mode", ["pvp", "pvai"]);
+export const gameStatusEnum = pgEnum("game_status", [
+  "waiting",
+  "active",
+  "finished",
+]);
+export const unitTypeEnum = pgEnum("unit_type", [
+  "infantry",
+  "cavalry",
+  "artillery",
+]);
+
+// Games table
+export const games = pgTable("games", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  topic: text("topic").notNull(),
+  mode: gameModeEnum("mode").notNull().default("pvai"),
+  status: gameStatusEnum("status").notNull().default("waiting"),
+  player1Id: uuid("player1_id").notNull(),
+  player2Id: uuid("player2_id"), // null for vs AI
+  player1KingdomName: text("player1_kingdom_name").notNull(),
+  player2KingdomName: text("player2_kingdom_name").notNull(),
+  player1KingdomColor: text("player1_kingdom_color").notNull().default("#e74c3c"),
+  player2KingdomColor: text("player2_kingdom_color").notNull().default("#3498db"),
+  currentTurn: uuid("current_turn").notNull(),
+  roundNumber: integer("round_number").notNull().default(1),
+  maxRounds: integer("max_rounds").notNull().default(10),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+// Kingdom state table (1 row per player per game)
+export const kingdomState = pgTable("kingdom_state", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  gameId: uuid("game_id")
+    .notNull()
+    .references(() => games.id),
+  playerId: uuid("player_id").notNull(),
+  hp: integer("hp").notNull().default(100),
+  territoryPercent: real("territory_percent").notNull().default(50),
+  artilleryCooldown: integer("artillery_cooldown").notNull().default(0),
+  unitsOnField: jsonb("units_on_field").notNull().default([]),
+});
+
+// Arguments history table
+export const argumentsTable = pgTable("arguments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  gameId: uuid("game_id")
+    .notNull()
+    .references(() => games.id),
+  playerId: uuid("player_id").notNull(),
+  roundNumber: integer("round_number").notNull(),
+  content: text("content").notNull(),
+  scoreLogika: real("score_logika").notNull(),
+  scoreFactual: real("score_faktual").notNull(),
+  scoreRelevansi: real("score_relevansi").notNull(),
+  scoreRetorika: real("score_retorika").notNull(),
+  explicitlyCountersPrevious: boolean("explicitly_counters_previous")
+    .notNull()
+    .default(false),
+  reasoning: text("reasoning").notNull(),
+  flaggedFallacy: text("flagged_fallacy"),
+  unitTriggered: unitTypeEnum("unit_triggered").notNull(),
+  damageDealt: integer("damage_dealt").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export type Game = typeof games.$inferSelect;
+export type KingdomState = typeof kingdomState.$inferSelect;
+export type Argument = typeof argumentsTable.$inferSelect;
