@@ -157,7 +157,7 @@
     <svg
       class="battlefield-svg"
       viewBox="0 0 1200 380"
-      preserveAspectRatio="xMidYMid slice"
+      preserveAspectRatio="xMidYMid meet"
       xmlns="http://www.w3.org/2000/svg"
       role="img"
       aria-label="Medan perang kerajaaan"
@@ -547,5 +547,15 @@
     .hud-kingdom.right { justify-content: flex-start; }
     .k-info.right-align { align-items: flex-start; }
     .k-title-row.justify-end, .k-stats.justify-end { justify-content: flex-start; }
+  }
+
+  @media (max-width: 600px) {
+    .battlefield-viewport {
+      min-height: 160px;
+    }
+    .k-name { font-size: 0.9rem; }
+    .k-emblem { width: 36px; height: 36px; font-size: 1.1rem; }
+    .territory-label { font-size: 0.8rem; }
+    .hud-kingdom { gap: 0.5rem; }
   }
 </style>

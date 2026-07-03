@@ -524,6 +524,9 @@
   }
 
   @media (max-width: 600px) {
-    .campaign-page { padding: 1.5rem 1rem; }
+    .campaign-page { padding: 1.25rem 0.75rem; }
+    .kingdoms-grid { grid-template-columns: 1fr; gap: 1rem; }
+    .k-title { font-size: 1.25rem; }
+    .btn-attack { padding: 0.75rem 1rem; font-size: 0.8rem; }
   }
 </style>

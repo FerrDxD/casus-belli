@@ -506,8 +506,11 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   @media (max-width: 600px) {
-    .desk-header { flex-direction: column; align-items: flex-start; }
+    .command-desk { padding: 1rem 0.75rem; gap: 0.65rem; }
+    .desk-header { flex-direction: column; align-items: flex-start; gap: 0.5rem; }
     .status-labels { flex-direction: column; align-items: flex-start; gap: 4px; }
     .key-hint { display: none; }
+    .btn-submit-decree { font-size: 0.75rem; padding: 0.75rem; }
+    .btn-speech { padding: 0.4rem 0.75rem; font-size: 0.65rem; }
   }
 </style>

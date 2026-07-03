@@ -815,4 +815,13 @@
     .header-nav { width: 100%; justify-content: flex-start; }
     .chronicles-card { max-height: 450px; }
   }
+
+  @media (max-width: 600px) {
+    .game-page { padding: 0.5rem; }
+    .arena-stage { padding: 0.75rem 0.5rem; }
+    .desk-card, .chronicles-card { padding: 1rem; }
+    .topic-decree-banner { padding: 0.5rem 0.75rem; font-size: 0.8rem; flex-direction: column; text-align: center; }
+    .decree-text { font-size: 0.85rem; }
+    .btn-back-palace { padding: 0.4rem 0.8rem; font-size: 0.7rem; }
+  }
 </style>

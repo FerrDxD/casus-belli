@@ -374,3 +374,42 @@ h3 { font-size: clamp(1.1rem, 2vw, 1.4rem); }
   border-radius: 100px;
 }
 ::-webkit-scrollbar-thumb:hover { background: rgba(245, 200, 66, 0.4); }
+
+/* ── Global Mobile & Tablet Adaptive Layer ──────────────────────── */
+@media (max-width: 768px) {
+  :root {
+    --space-xl: 1.25rem;
+    --space-2xl: 1.5rem;
+  }
+  
+  .card, .card-glass {
+    padding: var(--space-md);
+  }
+  
+  .btn-lg {
+    padding: 0.75rem 1.25rem;
+    font-size: 0.95rem;
+  }
+}
+
+@media (max-width: 480px) {
+  :root {
+    --space-lg: 0.85rem;
+    --space-xl: 1rem;
+    --space-2xl: 1.25rem;
+  }
+
+  body {
+    font-size: 14px;
+  }
+
+  .btn {
+    padding: 0.6rem 0.9rem;
+    font-size: 0.8rem;
+  }
+
+  .input, textarea, input[type="text"] {
+    font-size: 0.95rem;
+    padding: 0.6rem 0.75rem;
+  }
+}
