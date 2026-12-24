@@ -4,7 +4,6 @@ import { serve } from "@hono/node-server";
 import { env, describeAIConfig, getAIConfig } from "./config.js";
 import { gamesRouter } from "./routes/games.js";
 import { judgeRouter } from "./routes/judge.js";
-import { opponentRouter } from "./routes/opponent.js";
 import { resolveTurnRouter } from "./routes/resolveTurn.js";
 
 const app = new Hono();
@@ -33,7 +32,6 @@ app.get("/health", (c) => {
 // API routes
 app.route("/api/games", gamesRouter);
 app.route("/api/judge", judgeRouter);
-app.route("/api/opponent", opponentRouter);
 app.route("/api/resolve-turn", resolveTurnRouter);
 
 // Start server

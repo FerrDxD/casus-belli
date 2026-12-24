@@ -93,26 +93,9 @@ export const api = {
   getGame: (id: string) =>
     request<{ game: Game; kingdoms: KingdomState[] }>(`/api/games/${id}`),
 
-  judge: (payload: { topic: string; position: 'pro' | 'contra'; argument: string; history?: Array<{ player: string; content: string }> }) =>
-    request<JudgeResult>('/api/judge', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  getOpponentArgument: (payload: { topic: string; opponentArgument: string; history?: Array<{ player: string; content: string }> }) =>
-    request<{ argument: string }>('/api/opponent', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  resolveTurn: (payload: { gameId: string; playerId: string; argument: string }) =>
-    request<ResolveTurnResponse>('/api/resolve-turn', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  resolveAITurn: (payload: { gameId: string; playerId: string }) =>
-    request<ResolveTurnResponse & { argument: string }>('/api/resolve-turn/ai', {
+  // No argument = AI turn: the backend writes and judges it in one call.
+  resolveTurn: (payload: { gameId: string; playerId: string; argument?: string }) =>
+    request<ResolveTurnResponse & { argument?: string }>('/api/resolve-turn', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

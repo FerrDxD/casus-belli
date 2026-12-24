@@ -191,83 +191,60 @@ async function finalizeTurn(opts: {
   };
 }
 
-// POST /api/resolve-turn — submit argument, judge it, calculate damage, update state
+// POST /api/resolve-turn — resolve a turn.
+// With `argument`: judge the submitted argument.
+// Without `argument`: the AI player writes and judges its turn in one call.
 resolveTurnRouter.post("/", async (c) => {
   try {
     const body = await c.req.json<{
       gameId: string;
       playerId: string;
-      argument: string;
-    }>();
-
-    if (!body.gameId || !body.playerId || !body.argument) {
-      return c.json({ error: "gameId, playerId, and argument are required" }, 400);
-    }
-
-    const wordCount = body.argument.trim().split(/\s+/).length;
-    if (wordCount < 20) {
-      return c.json({ error: `Argument too short: ${wordCount} words (minimum 20)` }, 400);
-    }
-
-    const loaded = await loadTurnContext(body.gameId, body.playerId);
-    if (!loaded.ok) {
-      return c.json({ error: loaded.error }, loaded.status);
-    }
-    const { ctx } = loaded;
-
-    // 5. Judge the argument
-    const judgeResult = await judgeArgument({
-      topic: ctx.game.topic,
-      position: ctx.position,
-      argument: body.argument,
-      history: ctx.history,
-    });
-
-    const result = await finalizeTurn({
-      ctx,
-      playerId: body.playerId,
-      argument: body.argument,
-      judgeResult,
-    });
-
-    return c.json(result);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error("Resolve turn error:", msg);
-    return c.json({ error: `Failed to resolve turn: ${msg}` }, 500);
-  }
-});
-
-// POST /api/resolve-turn/ai — AI turn in one call: write argument + judge it
-resolveTurnRouter.post("/ai", async (c) => {
-  try {
-    const body = await c.req.json<{
-      gameId: string;
-      playerId: string;
+      argument?: string;
     }>();
 
     if (!body.gameId || !body.playerId) {
       return c.json({ error: "gameId and playerId are required" }, 400);
     }
 
+    const isAITurn = body.argument === undefined;
+    if (!isAITurn) {
+      const wordCount = body.argument!.trim().split(/\s+/).length;
+      if (wordCount < 20) {
+        return c.json({ error: `Argument too short: ${wordCount} words (minimum 20)` }, 400);
+      }
+    }
+
     const loaded = await loadTurnContext(body.gameId, body.playerId);
     if (!loaded.ok) {
       return c.json({ error: loaded.error }, loaded.status);
     }
     const { ctx } = loaded;
 
-    if (ctx.game.mode !== "pvai" || body.playerId === ctx.game.player1Id) {
-      return c.json({ error: "AI turn endpoint is for the AI player only" }, 400);
+    let argument: string;
+    let judgeResult: JudgeResult;
+
+    if (isAITurn) {
+      if (ctx.game.mode !== "pvai" || body.playerId === ctx.game.player1Id) {
+        return c.json({ error: "Only the AI player can skip the argument" }, 400);
+      }
+      const lastPlayerArg = ctx.history[ctx.history.length - 1];
+      const turn = await resolveOpponentTurn({
+        topic: ctx.game.topic,
+        position: ctx.position,
+        opponentArgument: lastPlayerArg?.content || "",
+        history: ctx.history,
+      });
+      argument = turn.argument;
+      judgeResult = turn.judgeResult;
+    } else {
+      argument = body.argument!.trim();
+      judgeResult = await judgeArgument({
+        topic: ctx.game.topic,
+        position: ctx.position,
+        argument,
+        history: ctx.history,
+      });
     }
-
-    const lastPlayerArg = ctx.history[ctx.history.length - 1];
-
-    // 5. One AI call: generate the counter-argument and judge it
-    const { argument, judgeResult } = await resolveOpponentTurn({
-      topic: ctx.game.topic,
-      opponentArgument: lastPlayerArg?.content || "",
-      history: ctx.history,
-    });
 
     const result = await finalizeTurn({
       ctx,
@@ -276,11 +253,11 @@ resolveTurnRouter.post("/ai", async (c) => {
       judgeResult,
     });
 
-    return c.json({ ...result, argument });
+    return c.json(isAITurn ? { ...result, argument } : result);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.error("Resolve AI turn error:", msg);
-    return c.json({ error: `Failed to resolve AI turn: ${msg}` }, 500);
+    console.error("Resolve turn error:", msg);
+    return c.json({ error: `Failed to resolve turn: ${msg}` }, 500);
   }
 });
 

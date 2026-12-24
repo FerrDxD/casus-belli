@@ -127,13 +127,13 @@
   async function fetchAITurn(): Promise<AITurnResult> {
     if (!gs.game) throw new Error('Game belum dimulai');
 
-    // One backend call: the AI writes its argument and judges it together.
-    const res = await api.resolveAITurn({
+    // One backend call without an argument: the AI writes and judges its turn.
+    const res = await api.resolveTurn({
       gameId: gs.game.id,
       playerId: gs.game.player2Id!,
     });
 
-    return { argument: res.argument, res };
+    return { argument: res.argument ?? '', res };
   }
 
   async function finishAITurn(aiTurnPromise: Promise<AITurnResult>) {

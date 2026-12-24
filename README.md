@@ -176,8 +176,7 @@ AI_MODEL="llama3.1"
 | `POST` | `/api/games` | `{ topic, player1KingdomName, player2KingdomName, ... }` | Initializes a new battle match & kingdom states. |
 | `GET` | `/api/games/:id` | `params: { id: string }` | Returns full game state, territory %, and history. |
 | `POST` | `/api/judge` | `{ topic, argument, history }` | Invokes the configured AI provider to score Logic, Rhetoric, Facts. |
-| `POST` | `/api/opponent` | `{ topic, opponentArgument, history }` | Generates AI enemy kingdom counter-argument. |
-| `POST` | `/api/resolve-turn` | `{ gameId, playerId, argument }` | Executes complete turn cycle, computes combat damage. |
+| `POST` | `/api/resolve-turn` | `{ gameId, playerId, argument? }` | Executes complete turn cycle, computes combat damage. Without `argument`, the AI player writes and judges its turn in one AI call. |
 | `GET` | `/health` | *None* | Service health probe & uptime diagnostic. |
 
 ---

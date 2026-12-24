@@ -195,7 +195,8 @@ const RUBRIC_TEXT = `Nilai argumen di 4 axis (skala 0-10, boleh desimal):
 2. faktual: akurasi/plausibilitas klaim berdasarkan pengetahuan umum
 3. relevansi: seberapa langsung menyerang inti topik
 4. retorika: kejelasan + ketajaman, BONUS jika eksplisit membantah
-   argumen lawan sebelumnya (set explicitly_counters_previous: true)
+   argumen lawan sebelumnya (set explicitly_counters_previous: true hanya
+   jika argumen benar-benar menyebut poin lawan)
 
 Berikan juga:
 - reasoning: 1-2 kalimat kenapa skor segini (untuk ditampilkan ke pemain
@@ -273,8 +274,13 @@ Nilai argumen ini sesuai rubrik.`;
 
 export interface OpponentInput {
   topic: string;
+  position: "pro" | "contra";
   opponentArgument: string;
   history: Array<{ player: string; content: string }>;
+}
+
+function positionLabel(position: "pro" | "contra"): string {
+  return position === "pro" ? "PRO (mendukung)" : "KONTRA (menentang)";
 }
 
 const OPPONENT_RULES = `Berikan argumen yang substantif, minimum 30 kata, maksimum 120 kata.
@@ -293,10 +299,11 @@ function historyBlock(history: Array<{ player: string; content: string }>): stri
     : "";
 }
 
-export async function generateOpponentArgument(
+async function generateOpponentArgument(
   input: OpponentInput
 ): Promise<string> {
   const prompt = `Topik debat: "${input.topic}"
+Posisimu: ${positionLabel(input.position)}
 Argumen lawan yang harus kamu counter: "${input.opponentArgument}"${historyBlock(input.history)}
 
 Berikan counter-argumenmu:`;
@@ -316,7 +323,7 @@ Kamu debater berpengalaman yang sedang berdebat di kompetisi. Tulis balasan untu
 ${OPPONENT_RULES}
 
 PERAN 2 — HAKIM INDEPENDEN (isi field "penilaian"):
-Setelah menulis argumen, nilai argumen itu memakai rubrik yang sama dengan penilaian argumen manusia. Saat menilai, anggap teks itu ditulis pemain lain:
+Nilai field "argument" yang baru kamu tulis, bukan argumen lawan. Pakai rubrik yang sama dengan penilaian argumen manusia. Saat menilai, anggap teks itu ditulis pemain lain:
 - Jangan menaikkan atau menurunkan skor karena kamu yang menulisnya.
 - Nilai teksnya saja. Maksud yang tidak tertulis tidak dihitung.
 - Periksa fallacy dengan jujur, termasuk pada argumenmu sendiri.
@@ -350,7 +357,7 @@ export async function resolveOpponentTurn(
   input: OpponentInput
 ): Promise<OpponentTurnResult> {
   const prompt = `Topik debat: "${input.topic}"
-Posisimu: KONTRA (menentang)
+Posisimu: ${positionLabel(input.position)}
 Argumen lawan yang harus kamu counter: "${input.opponentArgument}"${historyBlock(input.history)}
 
 1. Tulis counter-argumenmu di field "argument".
@@ -370,6 +377,14 @@ Argumen lawan yang harus kamu counter: "${input.opponentArgument}"${historyBlock
     if (!argument || !penilaian || typeof penilaian !== "object") {
       throw new Error("Combined response is missing argument or penilaian");
     }
+    // Every score must be a real number; otherwise fall back instead of
+    // scoring the AI argument as all zeros.
+    for (const key of ["logika", "faktual", "relevansi", "retorika"] as const) {
+      const value: unknown = (penilaian as Record<string, unknown>)[key];
+      if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) {
+        throw new Error(`Combined response has an invalid ${key} score`);
+      }
+    }
 
     return {
       argument,
@@ -386,7 +401,7 @@ Argumen lawan yang harus kamu counter: "${input.opponentArgument}"${historyBlock
     const argument = await generateOpponentArgument(input);
     const judgeResult = await judgeArgument({
       topic: input.topic,
-      position: "contra",
+      position: input.position,
       argument,
       history: input.history,
     });
