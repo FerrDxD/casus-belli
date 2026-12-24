@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from '../lib/api.js';
-  import type { JudgeResult, CombatResult } from '../lib/api.js';
+  import type { JudgeResult, CombatResult, ResolveTurnResponse } from '../lib/api.js';
   import { gs } from '../lib/gameState.svelte.js';
   import type { HistoryEntry } from '../lib/gameState.svelte.js';
   import BattleMap from '../components/BattleMap.svelte';
@@ -17,6 +17,30 @@
   let revealJudge = $state<JudgeResult | null>(null);
   let revealCombat = $state<CombatResult | null>(null);
   let autoSpeakAI = $state(true);
+
+  const SCORE_REVEAL_MS = 3800;
+  let revealTimeout: ReturnType<typeof setTimeout> | undefined;
+  let revealResolve: (() => void) | null = null;
+
+  // Close the score reveal panel and let the turn loop continue.
+  function closeScoreReveal() {
+    showScoreReveal = false;
+    if (revealTimeout) {
+      clearTimeout(revealTimeout);
+      revealTimeout = undefined;
+    }
+    const resolve = revealResolve;
+    revealResolve = null;
+    resolve?.();
+  }
+
+  // Resolves when the score reveal is dismissed by hand or after its full duration.
+  function waitForScoreReveal(durationMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      revealResolve = resolve;
+      revealTimeout = setTimeout(closeScoreReveal, durationMs);
+    });
+  }
 
   function speakText(text: string) {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -40,14 +64,21 @@
     opacity: 0.2 + Math.random() * 0.4,
   }));
 
+  interface AITurnResult {
+    argument: string;
+    res: ResolveTurnResponse;
+  }
+
   async function submitArgument() {
     if (!gs.game || !gs.player1Kingdom || !gs.player2Kingdom) return;
 
     loading = true;
     error = '';
 
+    let res: ResolveTurnResponse | null = null;
+
     try {
-      const res = await api.resolveTurn({
+      res = await api.resolveTurn({
         gameId: gs.game.id,
         playerId: gs.myPlayerId,
         argument: argument.trim(),
@@ -75,44 +106,56 @@
       revealCombat = res.combat;
       showScoreReveal = true;
       argument = '';
-
-      if (res.gameStatus === 'active') {
-        setTimeout(() => {
-          showScoreReveal = false;
-          triggerAI();
-        }, 3800);
-      }
     } catch (e: unknown) {
       error = e instanceof Error ? e.message : 'Gagal mengirim dekret argumen';
     } finally {
       loading = false;
     }
+
+    if (!res || res.gameStatus !== 'active' || !gs.game) return;
+
+    // Start the AI turn right away: the enemy writes its argument and gets
+    // judged while the score reveal is still on screen.
+    aiThinking = true;
+    const aiTurnPromise = fetchAITurn();
+    aiTurnPromise.catch(() => {}); // errors are handled in finishAITurn
+
+    await waitForScoreReveal(SCORE_REVEAL_MS);
+    await finishAITurn(aiTurnPromise);
   }
 
-  async function triggerAI() {
-    if (!gs.game) return;
+  async function fetchAITurn(): Promise<AITurnResult> {
+    if (!gs.game) throw new Error('Game belum dimulai');
 
+    const lastPlayerArg = gs.history[gs.history.length - 1];
+    const aiRes = await api.getOpponentArgument({
+      topic: gs.game.topic,
+      opponentArgument: lastPlayerArg?.content || '',
+      history: gs.history.map(h => ({ player: h.player, content: h.content })),
+    });
+
+    const aiPlayerId = gs.game.player2Id!;
+    const res = await api.resolveTurn({
+      gameId: gs.game.id,
+      playerId: aiPlayerId,
+      argument: aiRes.argument,
+    });
+
+    return { argument: aiRes.argument, res };
+  }
+
+  async function finishAITurn(aiTurnPromise: Promise<AITurnResult>) {
     aiThinking = true;
     error = '';
 
     try {
-      const lastPlayerArg = gs.history[gs.history.length - 1];
-      const aiRes = await api.getOpponentArgument({
-        topic: gs.game.topic,
-        opponentArgument: lastPlayerArg?.content || '',
-        history: gs.history.map(h => ({ player: h.player, content: h.content })),
-      });
+      const { argument: aiArgument, res } = await aiTurnPromise;
 
-      const aiPlayerId = gs.game.player2Id!;
-      const res = await api.resolveTurn({
-        gameId: gs.game.id,
-        playerId: aiPlayerId,
-        argument: aiRes.argument,
-      });
+      if (!gs.game) return;
 
       const entry: HistoryEntry = {
         player: gs.game.player2KingdomName,
-        content: aiRes.argument,
+        content: aiArgument,
         judgeResult: res.judgeResult,
         combat: res.combat,
         isAI: true,
@@ -129,7 +172,7 @@
       );
 
       if (autoSpeakAI) {
-        speakText(aiRes.argument);
+        speakText(aiArgument);
       }
     } catch (e: unknown) {
       error = e instanceof Error ? e.message : 'AI gagal merespons strategi musuh';
@@ -333,7 +376,7 @@
   judgeResult={revealJudge}
   combat={revealCombat}
   visible={showScoreReveal}
-  onClose={() => showScoreReveal = false}
+  onClose={closeScoreReveal}
 />
 {/if}
 
