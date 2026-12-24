@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.5-%233178c6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Hono](https://img.shields.io/badge/Hono-v4.0-%23e36002?style=for-the-badge&logo=hono&logoColor=white)](https://hono.dev/)
 [![Drizzle ORM](https://img.shields.io/badge/Drizzle_ORM-v0.38-%23C5F74F?style=for-the-badge&logo=drizzle&logoColor=black)](https://orm.drizzle.team/)
-[![Powered by Gemini](https://img.shields.io/badge/Powered_by-Gemini_AI-%234285F4?style=for-the-badge&logo=google&logoColor=white)](https://aistudio.google.com/)
+[![Multi-Provider AI](https://img.shields.io/badge/Powered_by-AI_Gemini_OpenAI_Anthropic-%234285F4?style=for-the-badge&logo=openai&logoColor=white)](#-ai-provider-configuration)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
 <p align="center">
@@ -31,7 +31,7 @@ An advanced Google Gemini AI Neural Judge evaluates every decree in real-time ac
 
 | Feature | Technical Implementation | Impact on Gameplay |
 | :--- | :--- | :--- |
-| **🧠 Neural AI Judge** | Integrated with **Google Gemini 1.5/2.0 Flash** via structured JSON schema prompts | Detects logical fallacies (*ad hominem*, *strawman*, *slippery slope*) and computes objective damage metrics. |
+| **🧠 Neural AI Judge** | Works with **Gemini, OpenAI, Anthropic, and any OpenAI-compatible endpoint** (OpenRouter, Groq, Ollama, DeepSeek, etc.) via structured JSON prompts | Detects logical fallacies (*ad hominem*, *strawman*, *slippery slope*) and computes objective damage metrics. |
 | **🎙️ Speech-to-Text Oratory** | Powered by browser **Web Speech API (`webkitSpeechRecognition`)** | Enables players to deliver live vocal orations into their microphone, transcribing speech directly to battle scrolls. |
 | **🔊 Majestic Voice AI (TTS)** | Utilizes **Web Speech Synthesis API (`SpeechSynthesisUtterance`)** | Enemy AI monarchs audibly narrate their counter-arguments with royal, commanding medieval cadence. |
 | **🗺️ World Conquest Campaign** | State-managed progressive campaign grid stored in Svelte 5 reactive stores | Challenge 5 thematic kingdoms (*Solidaritas*, *Merkantil*, *Tekno*, *Ekologi*, *Suprema*) to earn imperial titles. |
@@ -67,7 +67,7 @@ Casus Belli is architected for ultra-low latency, serverless scalability, and re
 |            v                                              v           |
 |  +--------------------------------------------+   +----------------+  |
 |  |         AI Service Layer                   |   | Neon Serverless|  |
-|  |   (Google Gemini 2.0 Neural Adjudicator)   |   |   Database     |  |
+|  |    (Multi-Provider Neural Adjudicator)     |   |   Database     |  |
 |  +--------------------------------------------+   +----------------+  |
 +-----------------------------------------------------------------------+
 ```
@@ -94,7 +94,7 @@ When an argument is submitted, the backend evaluates the scores ($S_L, S_R, S_F 
 * **Node.js** v18.0.0 or higher
 * **npm** v9.0.0 or higher
 * **Neon PostgreSQL** Serverless Database URL
-* **Google AI Studio** Gemini API Key (`GEMINI_API_KEY`)
+* An API key for your AI provider (Gemini, OpenAI, Anthropic, or an OpenAI-compatible endpoint)
 
 ### 1. Clone & Repository Setup
 ```bash
@@ -110,9 +110,12 @@ cp .env.example .env
 Open `backend/.env` and populate your credentials:
 ```env
 DATABASE_URL="postgresql://user:password@ep-silent-hill-123456.us-east-1.aws.neon.tech/neondb?sslmode=require"
-GEMINI_API_KEY="AIzaSyYourGoogleAIStudioApiKeyHere"
 PORT=3001
 FRONTEND_URL="http://localhost:5173"
+
+# AI provider: gemini | openai | anthropic | openai-compatible
+AI_PROVIDER="gemini"
+GEMINI_API_KEY="AIzaSyYourGoogleAIStudioApiKeyHere"
 ```
 Run the Drizzle database migration and start the development server:
 ```bash
@@ -133,13 +136,46 @@ npm run dev
 
 ---
 
+## 🔌 AI Provider Configuration
+
+Casus Belli works with any of these providers. Set the variables in `backend/.env`:
+
+| Provider | `AI_PROVIDER` | API key variable | Default model | Base URL variable |
+| :--- | :--- | :--- | :--- | :--- |
+| Google Gemini | `gemini` | `GEMINI_API_KEY` | `gemini-2.0-flash` | `AI_BASE_URL` (optional) |
+| OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` | `AI_BASE_URL` (optional) |
+| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | `claude-3-5-haiku-latest` | `AI_BASE_URL` (optional) |
+| Any OpenAI-compatible endpoint (OpenRouter, Groq, Ollama, LM Studio, DeepSeek, Together, LiteLLM) | `openai-compatible` | `OPENAI_COMPATIBLE_API_KEY` (optional for local) | `AI_MODEL` (required) | `AI_BASE_URL` (required) |
+
+Notes:
+* `AI_MODEL` overrides the default model for any provider.
+* `AI_API_KEY` overrides the provider-specific key when set.
+* If `AI_PROVIDER` is empty, the server auto-detects from whichever key or base URL is set.
+
+Example — OpenAI-compatible endpoint (OpenRouter):
+```env
+AI_PROVIDER="openai-compatible"
+AI_BASE_URL="https://openrouter.ai/api/v1"
+AI_MODEL="openai/gpt-4o-mini"
+OPENAI_COMPATIBLE_API_KEY="sk-or-..."
+```
+
+Example — local Ollama:
+```env
+AI_PROVIDER="openai-compatible"
+AI_BASE_URL="http://localhost:11434/v1"
+AI_MODEL="llama3.1"
+```
+
+---
+
 ## 📖 Complete REST API Reference
 
 | HTTP Method | Endpoint Path | Payload / Query Parameters | Response Description |
 | :---: | :--- | :--- | :--- |
 | `POST` | `/api/games` | `{ topic, player1KingdomName, player2KingdomName, ... }` | Initializes a new battle match & kingdom states. |
 | `GET` | `/api/games/:id` | `params: { id: string }` | Returns full game state, territory %, and history. |
-| `POST` | `/api/judge` | `{ topic, argument, history }` | Invokes Gemini AI to score Logic, Rhetoric, Facts. |
+| `POST` | `/api/judge` | `{ topic, argument, history }` | Invokes the configured AI provider to score Logic, Rhetoric, Facts. |
 | `POST` | `/api/opponent` | `{ topic, opponentArgument, history }` | Generates AI enemy kingdom counter-argument. |
 | `POST` | `/api/resolve-turn` | `{ gameId, playerId, argument }` | Executes complete turn cycle, computes combat damage. |
 | `GET` | `/health` | *None* | Service health probe & uptime diagnostic. |
