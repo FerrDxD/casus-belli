@@ -189,11 +189,8 @@ function clampScore(value: unknown): number {
   return Math.min(10, Math.max(0, n));
 }
 
-const JUDGE_SYSTEM_PROMPT = `Kamu adalah AI Judge untuk game debat "Casus Belli". Tugasmu HANYA menilai,
-bukan berpartisipasi dalam debat. Kamu akan menerima topik, posisi pemain,
-argumen yang diajukan, dan histori argumen sebelumnya.
-
-Nilai argumen di 4 axis (skala 0-10, boleh desimal):
+// Shared rubric so the human judge and the opponent's self-judge use the same standard.
+const RUBRIC_TEXT = `Nilai argumen di 4 axis (skala 0-10, boleh desimal):
 1. logika: koherensi struktur, bebas dari fallacy
 2. faktual: akurasi/plausibilitas klaim berdasarkan pengetahuan umum
 3. relevansi: seberapa langsung menyerang inti topik
@@ -203,7 +200,23 @@ Nilai argumen di 4 axis (skala 0-10, boleh desimal):
 Berikan juga:
 - reasoning: 1-2 kalimat kenapa skor segini (untuk ditampilkan ke pemain
   sebagai feedback, jadi harus membangun bukan menjatuhkan)
-- flagged_fallacy: nama fallacy jika terdeteksi, atau null
+- flagged_fallacy: nama fallacy jika terdeteksi, atau null`;
+
+const SCORE_ANCHORS = `Patokan skor (berlaku sama untuk argumen siapa pun, termasuk milikmu sendiri):
+- 9-10: luar biasa, bukti kuat, nyaris tanpa cela
+- 7-8: kuat dan meyakinkan
+- 5-6: cukup, ada kelemahan yang jelas
+- 3-4: lemah, klaim tanpa dukungan
+- 0-2: buruk atau di luar topik
+Jika ragu antara dua angka, pilih angka yang lebih rendah.`;
+
+const JUDGE_SYSTEM_PROMPT = `Kamu adalah AI Judge untuk game debat "Casus Belli". Tugasmu HANYA menilai,
+bukan berpartisipasi dalam debat. Kamu akan menerima topik, posisi pemain,
+argumen yang diajukan, dan histori argumen sebelumnya.
+
+${RUBRIC_TEXT}
+
+${SCORE_ANCHORS}
 
 WAJIB output HANYA JSON, tidak ada teks lain, format:
 {
@@ -211,6 +224,23 @@ WAJIB output HANYA JSON, tidak ada teks lain, format:
   "retorika": number, "explicitly_counters_previous": boolean,
   "reasoning": string, "flagged_fallacy": string | null
 }`;
+
+function normalizeJudgeResult(raw: Partial<JudgeResult> | null | undefined): JudgeResult {
+  const r = raw ?? {};
+  return {
+    logika: clampScore(r.logika),
+    faktual: clampScore(r.faktual),
+    relevansi: clampScore(r.relevansi),
+    retorika: clampScore(r.retorika),
+    explicitly_counters_previous: Boolean(r.explicitly_counters_previous),
+    reasoning:
+      typeof r.reasoning === "string" ? r.reasoning : String(r.reasoning ?? ""),
+    flagged_fallacy:
+      typeof r.flagged_fallacy === "string" && r.flagged_fallacy.trim()
+        ? r.flagged_fallacy
+        : null,
+  };
+}
 
 export async function judgeArgument(input: JudgeInput): Promise<JudgeResult> {
   const historyText =
@@ -238,19 +268,7 @@ Nilai argumen ini sesuai rubrik.`;
     throw new Error(`AI Judge returned invalid JSON: ${text}`);
   }
 
-  return {
-    logika: clampScore(raw.logika),
-    faktual: clampScore(raw.faktual),
-    relevansi: clampScore(raw.relevansi),
-    retorika: clampScore(raw.retorika),
-    explicitly_counters_previous: Boolean(raw.explicitly_counters_previous),
-    reasoning:
-      typeof raw.reasoning === "string" ? raw.reasoning : String(raw.reasoning ?? ""),
-    flagged_fallacy:
-      typeof raw.flagged_fallacy === "string" && raw.flagged_fallacy.trim()
-        ? raw.flagged_fallacy
-        : null,
-  };
+  return normalizeJudgeResult(raw);
 }
 
 export interface OpponentInput {
@@ -259,24 +277,27 @@ export interface OpponentInput {
   history: Array<{ player: string; content: string }>;
 }
 
+const OPPONENT_RULES = `Berikan argumen yang substantif, minimum 30 kata, maksimum 120 kata.
+Tulis argumen yang kuat dan meyakinkan untuk mendukung posisimu.`;
+
 const OPPONENT_SYSTEM_PROMPT = `Kamu adalah seorang debater yang berpengalaman dan sedang berdebat di sebuah kompetisi.
 Tugasmu adalah memberikan argumen yang kuat dan meyakinkan untuk mendukung posisimu.
-Kamu tidak tahu bahwa argumenmu akan dinilai — kamu hanya sedang berdebat dengan sepenuh hati.
-Berikan argumen yang substantif, minimum 30 kata, maksimum 120 kata.
+${OPPONENT_RULES}
 Jawab HANYA dengan argumenmu saja, tanpa embel-embel atau penjelasan lain.`;
+
+function historyBlock(history: Array<{ player: string; content: string }>): string {
+  return history.length > 0
+    ? `\nHistori debat sejauh ini:\n${history
+        .map((h) => `[${h.player}]: ${h.content}`)
+        .join("\n")}`
+    : "";
+}
 
 export async function generateOpponentArgument(
   input: OpponentInput
 ): Promise<string> {
-  const historyText =
-    input.history.length > 0
-      ? `\nHistori debat sejauh ini:\n${input.history
-          .map((h) => `[${h.player}]: ${h.content}`)
-          .join("\n")}`
-      : "";
-
   const prompt = `Topik debat: "${input.topic}"
-Argumen lawan yang harus kamu counter: "${input.opponentArgument}"${historyText}
+Argumen lawan yang harus kamu counter: "${input.opponentArgument}"${historyBlock(input.history)}
 
 Berikan counter-argumenmu:`;
 
@@ -284,4 +305,91 @@ Berikan counter-argumenmu:`;
     maxTokens: 1024,
   });
   return text.trim();
+}
+
+// One call: the AI writes its argument first, then judges that text with the
+// same rubric and anchors as the human judge. Anti-bias rules keep the score fair.
+const OPPONENT_TURN_SYSTEM_PROMPT = `Kamu menjalankan dua peran terpisah dalam satu jawaban untuk game debat "Casus Belli".
+
+PERAN 1 — DEBATER (isi field "argument"):
+Kamu debater berpengalaman yang sedang berdebat di kompetisi. Tulis balasan untuk posisimu.
+${OPPONENT_RULES}
+
+PERAN 2 — HAKIM INDEPENDEN (isi field "penilaian"):
+Setelah menulis argumen, nilai argumen itu memakai rubrik yang sama dengan penilaian argumen manusia. Saat menilai, anggap teks itu ditulis pemain lain:
+- Jangan menaikkan atau menurunkan skor karena kamu yang menulisnya.
+- Nilai teksnya saja. Maksud yang tidak tertulis tidak dihitung.
+- Periksa fallacy dengan jujur, termasuk pada argumenmu sendiri.
+- Jika ragu antara dua angka, pilih angka yang lebih rendah.
+
+${RUBRIC_TEXT}
+
+${SCORE_ANCHORS}
+
+WAJIB output HANYA JSON, tidak ada teks lain, format:
+{
+  "argument": string,
+  "penilaian": {
+    "logika": number, "faktual": number, "relevansi": number,
+    "retorika": number, "explicitly_counters_previous": boolean,
+    "reasoning": string, "flagged_fallacy": string | null
+  }
+}`;
+
+export interface OpponentTurnResult {
+  argument: string;
+  judgeResult: JudgeResult;
+}
+
+interface CombinedOpponentResponse {
+  argument?: unknown;
+  penilaian?: Partial<JudgeResult>;
+}
+
+export async function resolveOpponentTurn(
+  input: OpponentInput
+): Promise<OpponentTurnResult> {
+  const prompt = `Topik debat: "${input.topic}"
+Posisimu: KONTRA (menentang)
+Argumen lawan yang harus kamu counter: "${input.opponentArgument}"${historyBlock(input.history)}
+
+1. Tulis counter-argumenmu di field "argument".
+2. Nilai argumen itu di field "penilaian" sesuai rubrik.`;
+
+  try {
+    const text = await callAI(OPPONENT_TURN_SYSTEM_PROMPT, prompt, {
+      json: true,
+      maxTokens: 1400,
+    });
+
+    const raw = parseJsonObject<CombinedOpponentResponse>(text);
+    const argument =
+      typeof raw.argument === "string" ? raw.argument.trim() : "";
+    const penilaian = raw.penilaian;
+
+    if (!argument || !penilaian || typeof penilaian !== "object") {
+      throw new Error("Combined response is missing argument or penilaian");
+    }
+
+    return {
+      argument,
+      judgeResult: normalizeJudgeResult(penilaian),
+    };
+  } catch (err) {
+    // Safety net: if the combined answer is broken, fall back to the old
+    // two-call path so the turn still finishes.
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(
+      `Combined opponent turn failed, falling back to two calls: ${msg}`
+    );
+
+    const argument = await generateOpponentArgument(input);
+    const judgeResult = await judgeArgument({
+      topic: input.topic,
+      position: "contra",
+      argument,
+      history: input.history,
+    });
+    return { argument, judgeResult };
+  }
 }

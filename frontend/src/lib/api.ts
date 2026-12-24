@@ -110,4 +110,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  resolveAITurn: (payload: { gameId: string; playerId: string }) =>
+    request<ResolveTurnResponse & { argument: string }>('/api/resolve-turn/ai', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

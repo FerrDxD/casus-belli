@@ -127,21 +127,13 @@
   async function fetchAITurn(): Promise<AITurnResult> {
     if (!gs.game) throw new Error('Game belum dimulai');
 
-    const lastPlayerArg = gs.history[gs.history.length - 1];
-    const aiRes = await api.getOpponentArgument({
-      topic: gs.game.topic,
-      opponentArgument: lastPlayerArg?.content || '',
-      history: gs.history.map(h => ({ player: h.player, content: h.content })),
-    });
-
-    const aiPlayerId = gs.game.player2Id!;
-    const res = await api.resolveTurn({
+    // One backend call: the AI writes its argument and judges it together.
+    const res = await api.resolveAITurn({
       gameId: gs.game.id,
-      playerId: aiPlayerId,
-      argument: aiRes.argument,
+      playerId: gs.game.player2Id!,
     });
 
-    return { argument: aiRes.argument, res };
+    return { argument: res.argument, res };
   }
 
   async function finishAITurn(aiTurnPromise: Promise<AITurnResult>) {
