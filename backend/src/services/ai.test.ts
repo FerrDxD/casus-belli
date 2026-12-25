@@ -6,7 +6,9 @@ process.env.AI_PROVIDER = "openai-compatible";
 process.env.AI_BASE_URL = "http://127.0.0.1:1/v1";
 process.env.AI_MODEL = "test-model";
 process.env.AI_API_KEY = "test";
-delete process.env.AI_JUDGE_MODEL;
+// Keep the test hermetic: an empty value stops dotenv from loading a local
+// AI_JUDGE_MODEL from backend/.env and changing the two-call code path.
+process.env.AI_JUDGE_MODEL = "";
 
 const { resolveOpponentTurnWithRetry, EmptyAIResponseError } = await import(
   "./ai.js"
