@@ -43,7 +43,7 @@
   let progressPercent = $derived((conqueredCount / CAMPAIGN_KINGDOMS.length) * 100);
 
   // Floating ember particles for RPG atmosphere
-  const embers = Array.from({ length: 30 }, (_, i) => ({
+  const embers = Array.from({ length: 16 }, (_, i) => ({
     id: i,
     x: Math.random() * 100,
     size: 1.5 + Math.random() * 2.5,
@@ -220,7 +220,6 @@
     bottom: -10px;
     border-radius: 50%;
     background: radial-gradient(circle, #f5c842 0%, rgba(245, 120, 30, 0.6) 50%, transparent 70%);
-    filter: blur(0.5px);
     animation: emberRise var(--duration, 10s) ease-in infinite;
     animation-delay: var(--delay, 0s);
   }

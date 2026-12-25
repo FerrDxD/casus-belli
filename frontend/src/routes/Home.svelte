@@ -2,7 +2,7 @@
   import { gs } from '../lib/gameState.svelte.js';
 
   // Floating ember particles
-  const embers = Array.from({ length: 35 }, (_, i) => ({
+  const embers = Array.from({ length: 18 }, (_, i) => ({
     id: i,
     x: Math.random() * 100,
     startY: 60 + Math.random() * 40,
