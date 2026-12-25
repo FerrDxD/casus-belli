@@ -15,8 +15,25 @@ const resolveTurnRouter = new Hono();
 type GameRow = typeof games.$inferSelect;
 export type KingdomRow = typeof kingdomState.$inferSelect;
 
+// Only the columns the turn resolver actually reads. Keeps the hot path from
+// transferring cosmetic fields (colors, createdAt) on every request.
+export type TurnGameRow = Pick<
+  GameRow,
+  | "id"
+  | "topic"
+  | "mode"
+  | "status"
+  | "player1Id"
+  | "player2Id"
+  | "player1KingdomName"
+  | "player2KingdomName"
+  | "currentTurn"
+  | "roundNumber"
+  | "maxRounds"
+>;
+
 export interface TurnContext {
-  game: GameRow;
+  game: TurnGameRow;
   myKingdom: KingdomRow;
   enemyKingdom: KingdomRow;
   enemyPlayerId: string;
@@ -32,8 +49,38 @@ async function loadTurnContext(
   gameId: string,
   playerId: string
 ): Promise<ContextResult> {
-  // 1. Load game state
-  const [game] = await db.select().from(games).where(eq(games.id, gameId));
+  // 1. Load game, kingdoms, and history in parallel. The three queries are
+  // independent, so one round-trip to Neon replaces a 3-query waterfall.
+  const [[game], kingdoms, argHistory] = await Promise.all([
+    db
+      .select({
+        id: games.id,
+        topic: games.topic,
+        mode: games.mode,
+        status: games.status,
+        player1Id: games.player1Id,
+        player2Id: games.player2Id,
+        player1KingdomName: games.player1KingdomName,
+        player2KingdomName: games.player2KingdomName,
+        currentTurn: games.currentTurn,
+        roundNumber: games.roundNumber,
+        maxRounds: games.maxRounds,
+      })
+      .from(games)
+      .where(eq(games.id, gameId)),
+    db
+      .select()
+      .from(kingdomState)
+      .where(eq(kingdomState.gameId, gameId)),
+    db
+      .select({
+        playerId: argumentsTable.playerId,
+        content: argumentsTable.content,
+      })
+      .from(argumentsTable)
+      .where(eq(argumentsTable.gameId, gameId))
+      .orderBy(argumentsTable.createdAt),
+  ]);
 
   if (!game) {
     return { ok: false, status: 404, error: "Game not found" };
@@ -45,34 +92,28 @@ async function loadTurnContext(
     return { ok: false, status: 403, error: "Not your turn" };
   }
 
-  // 2. Load kingdom states
-  const kingdoms = await db
-    .select()
-    .from(kingdomState)
-    .where(eq(kingdomState.gameId, gameId));
-
-  const myKingdom = kingdoms.find((k) => k.playerId === playerId);
+  // 2. Resolve both kingdoms
+  const myKingdom = kingdoms.find((k: KingdomRow) => k.playerId === playerId);
   const enemyPlayerId =
     game.player1Id === playerId ? game.player2Id! : game.player1Id;
-  const enemyKingdom = kingdoms.find((k) => k.playerId === enemyPlayerId);
+  const enemyKingdom = kingdoms.find(
+    (k: KingdomRow) => k.playerId === enemyPlayerId
+  );
 
   if (!myKingdom || !enemyKingdom) {
     return { ok: false, status: 500, error: "Kingdom state not found" };
   }
 
-  // 3. Load argument history
-  const argHistory = await db
-    .select()
-    .from(argumentsTable)
-    .where(eq(argumentsTable.gameId, gameId));
-
-  const history = argHistory.map((a) => ({
-    player:
-      a.playerId === game.player1Id
-        ? game.player1KingdomName
-        : game.player2KingdomName,
-    content: a.content,
-  }));
+  // 3. Shape argument history for the judge prompt
+  const history = argHistory.map(
+    (a: { playerId: string; content: string }) => ({
+      player:
+        a.playerId === game.player1Id
+          ? game.player1KingdomName
+          : game.player2KingdomName,
+      content: a.content,
+    })
+  );
 
   // 4. Determine position (pro = player1 is pro side for MVP)
   const position: "pro" | "contra" =

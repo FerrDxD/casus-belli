@@ -32,12 +32,9 @@ function baseGame(overrides: Partial<TurnContext["game"]> = {}): TurnContext["ga
     player2Id: PLAYER2_ID,
     player1KingdomName: "Kerajaan Pemain",
     player2KingdomName: "Kerajaan AI",
-    player1KingdomColor: "#e74c3c",
-    player2KingdomColor: "#3498db",
     currentTurn: PLAYER1_ID,
     roundNumber: 1,
     maxRounds: 10,
-    createdAt: new Date(),
     ...overrides,
   };
 }
