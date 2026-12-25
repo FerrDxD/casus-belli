@@ -39,6 +39,18 @@ app.use("/api/*", async (c, next) => {
   );
 });
 
+// Real User Monitoring sink. The frontend sends LCP / CLS / INP here with
+// sendBeacon on page hide; Vercel runtime logs retain the structured entries.
+app.post("/api/vitals", async (c) => {
+  try {
+    const payload = JSON.parse(await c.req.text());
+    console.log(JSON.stringify({ type: "rum", ...payload }));
+  } catch {
+    // Ignore malformed beacons; telemetry must never break the app.
+  }
+  return c.body(null, 204);
+});
+
 // Health check
 app.get("/health", (c) => {
   const ai = getAIConfig();
