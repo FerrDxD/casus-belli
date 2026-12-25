@@ -16,6 +16,8 @@ app.use(
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"],
     credentials: true,
+    // Cache CORS preflights so POST turns do not pay an extra OPTIONS round-trip.
+    maxAge: 86400,
   })
 );
 
