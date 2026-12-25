@@ -15,7 +15,7 @@ const resolveTurnRouter = new Hono();
 type GameRow = typeof games.$inferSelect;
 type KingdomRow = typeof kingdomState.$inferSelect;
 
-interface TurnContext {
+export interface TurnContext {
   game: GameRow;
   myKingdom: KingdomRow;
   enemyKingdom: KingdomRow;
@@ -84,23 +84,38 @@ async function loadTurnContext(
   };
 }
 
-async function finalizeTurn(opts: {
+export interface FinalizeTurnResult {
+  judgeResult: JudgeResult;
+  combat: ReturnType<typeof calculateCombat>;
+  newEnemyHp: number;
+  newMyTerritory: number;
+  newEnemyTerritory: number;
+  newRound: number;
+  newArtilleryCooldown: number;
+  nextTurn: string;
+  gameStatus: "active" | "finished";
+}
+
+/**
+ * Pure computation: resolve combat + territory + next state from a turn
+ * context. Does not touch the DB, so it can be tested with a fake context.
+ * The route handler calls this, then persists the returned values.
+ */
+export function resolveTurnResult(opts: {
   ctx: TurnContext;
   playerId: string;
   argument: string;
   judgeResult: JudgeResult;
-}) {
+}): FinalizeTurnResult {
   const { ctx, playerId, argument, judgeResult } = opts;
   const { game, myKingdom, enemyKingdom, enemyPlayerId } = ctx;
 
-  // 6. Calculate combat
   const combat = calculateCombat(
     judgeResult,
     myKingdom.artilleryCooldown,
     game.maxRounds
   );
 
-  // 7. Update enemy HP and territory
   const newEnemyHp = Math.max(0, enemyKingdom.hp - combat.totalDamage);
   const { newMyTerritory, newEnemyTerritory } = shiftTerritory(
     myKingdom.territoryPercent,
@@ -108,26 +123,50 @@ async function finalizeTurn(opts: {
     combat.totalDamage
   );
 
-  // 8. Update artillery cooldown
   const newArtilleryCooldown = combat.artilleryTriggered
     ? 3
     : Math.max(0, myKingdom.artilleryCooldown - 1);
 
-  // 9. Determine next turn and round
   const isPlayer1 = playerId === game.player1Id;
-  // player2Id is always a real UUID (never null or "ai") since the games.ts fix
   const nextTurn = isPlayer1 ? game.player2Id! : game.player1Id;
   const newRound = !isPlayer1 ? game.roundNumber + 1 : game.roundNumber;
 
-  // 10. Check win condition
   let newStatus: "active" | "finished" = "active";
   if (newEnemyHp <= 0 || newRound > game.maxRounds) {
     newStatus = "finished";
   }
 
-  // 11. Persist all updates in parallel
+  return {
+    judgeResult,
+    combat,
+    newEnemyHp,
+    newMyTerritory,
+    newEnemyTerritory,
+    newRound,
+    newArtilleryCooldown,
+    nextTurn,
+    gameStatus: newStatus,
+  };
+}
+
+/**
+ * DB-aware wrapper used by the route handler: compute the result, then persist
+ * it. Kept separate from `resolveTurnResult` so the pure function stays easy
+ * to test without a database.
+ */
+export async function finalizeTurn(opts: {
+  ctx: TurnContext;
+  playerId: string;
+  argument: string;
+  judgeResult: JudgeResult;
+}): Promise<FinalizeTurnResult> {
+  const result = resolveTurnResult(opts);
+  const { ctx, playerId, argument, judgeResult } = opts;
+  const { game, myKingdom, enemyKingdom, enemyPlayerId } = ctx;
+
+  const newArtilleryCooldown = result.newArtilleryCooldown;
+
   await Promise.all([
-    // Save argument record
     db.insert(argumentsTable).values({
       gameId: game.id,
       playerId,
@@ -140,15 +179,14 @@ async function finalizeTurn(opts: {
       explicitlyCountersPrevious: judgeResult.explicitly_counters_previous,
       reasoning: judgeResult.reasoning,
       flaggedFallacy: judgeResult.flagged_fallacy,
-      unitTriggered: combat.unitTriggered,
-      damageDealt: combat.totalDamage,
+      unitTriggered: result.combat.unitTriggered,
+      damageDealt: result.combat.totalDamage,
     }),
-    // Update my kingdom cooldown + territory
     db
       .update(kingdomState)
       .set({
         artilleryCooldown: newArtilleryCooldown,
-        territoryPercent: newMyTerritory,
+        territoryPercent: result.newMyTerritory,
       })
       .where(
         and(
@@ -156,12 +194,11 @@ async function finalizeTurn(opts: {
           eq(kingdomState.playerId, playerId)
         )
       ),
-    // Update enemy HP + territory
     db
       .update(kingdomState)
       .set({
-        hp: newEnemyHp,
-        territoryPercent: newEnemyTerritory,
+        hp: result.newEnemyHp,
+        territoryPercent: result.newEnemyTerritory,
       })
       .where(
         and(
@@ -169,27 +206,17 @@ async function finalizeTurn(opts: {
           eq(kingdomState.playerId, enemyPlayerId)
         )
       ),
-    // Update game turn + round + status
     db
       .update(games)
       .set({
-        currentTurn: nextTurn,
-        roundNumber: newRound,
-        status: newStatus,
+        currentTurn: result.nextTurn,
+        roundNumber: result.newRound,
+        status: result.gameStatus,
       })
       .where(eq(games.id, game.id)),
   ]);
 
-  return {
-    judgeResult,
-    combat,
-    newEnemyHp,
-    newMyTerritory,
-    newEnemyTerritory,
-    newRound,
-    nextTurn,
-    gameStatus: newStatus,
-  };
+  return result;
 }
 
 // POST /api/resolve-turn — resolve a turn.
