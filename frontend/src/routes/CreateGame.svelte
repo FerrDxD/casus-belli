@@ -30,7 +30,7 @@
   let error = $state('');
 
   // Ember particles same as Home
-  const embers = Array.from({ length: 28 }, (_, i) => ({
+  const embers = Array.from({ length: 16 }, (_, i) => ({
     id: i,
     x: Math.random() * 100,
     size: 1.5 + Math.random() * 2.5,
@@ -60,8 +60,16 @@
         maxRounds,
       });
 
-      const stateRes = await api.getGame(res.game.id);
-      gs.initGame(stateRes.game, stateRes.kingdoms, res.player1Id);
+      // The create response already includes both kingdoms; only fall back to
+      // GET /api/games/:id for older backends that do not return them yet.
+      let game = res.game;
+      let kingdoms = res.kingdoms;
+      if (!kingdoms || kingdoms.length === 0) {
+        const stateRes = await api.getGame(res.game.id);
+        game = stateRes.game;
+        kingdoms = stateRes.kingdoms;
+      }
+      gs.initGame(game, kingdoms, res.player1Id);
     } catch (e: unknown) {
       error = e instanceof Error ? e.message : 'Failed to create game';
     } finally {
@@ -435,7 +443,6 @@
     bottom: -10px;
     border-radius: 50%;
     background: radial-gradient(circle, #f5c842 0%, rgba(245,120,30,0.6) 50%, transparent 70%);
-    filter: blur(0.5px);
     animation: emberRise var(--duration, 10s) ease-in infinite;
     animation-delay: var(--delay, 0s);
   }

@@ -83,6 +83,8 @@ export interface GameResponse {
   game: Game;
   player1Id: string;
   player2Id: string | null;
+  /** Returned by the backend so the client can skip a follow-up GET. */
+  kingdoms?: KingdomState[];
 }
 
 export interface Game {

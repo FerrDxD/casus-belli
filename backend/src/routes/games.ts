@@ -47,27 +47,31 @@ gamesRouter.post("/", async (c) => {
       })
       .returning();
 
-    // Create kingdom states for both sides
-    await db.insert(kingdomState).values([
-      {
-        gameId: game.id,
-        playerId: player1Id,
-        hp: 100,
-        territoryPercent: 50,
-        artilleryCooldown: 0,
-        unitsOnField: [],
-      },
-      {
-        gameId: game.id,
-        playerId: player2Id,
-        hp: 100,
-        territoryPercent: 50,
-        artilleryCooldown: 0,
-        unitsOnField: [],
-      },
-    ]);
+    // Create kingdom states for both sides and return them immediately, so the
+    // client can start the battle without a second GET /api/games/:id trip.
+    const kingdoms = await db
+      .insert(kingdomState)
+      .values([
+        {
+          gameId: game.id,
+          playerId: player1Id,
+          hp: 100,
+          territoryPercent: 50,
+          artilleryCooldown: 0,
+          unitsOnField: [],
+        },
+        {
+          gameId: game.id,
+          playerId: player2Id,
+          hp: 100,
+          territoryPercent: 50,
+          artilleryCooldown: 0,
+          unitsOnField: [],
+        },
+      ])
+      .returning();
 
-    return c.json({ game, player1Id, player2Id });
+    return c.json({ game, player1Id, player2Id, kingdoms });
   } catch (err) {
     console.error("Error creating game:", err);
     return c.json({ error: "Failed to create game" }, 500);
