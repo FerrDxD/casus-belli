@@ -2,7 +2,23 @@
    CASUS BELLI — Global Design System
    ================================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=Inter:wght@300;400;500;600;700&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&display=swap');
+/* Self-hosted fonts: two weights total, latin subset, no third-party CSS/font
+   requests on the critical path. Preloaded in index.html. */
+@font-face {
+  font-family: 'Cinzel';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/cinzel-700-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/inter-400-latin.woff2') format('woff2');
+}
 
 /* ── CSS Variables ──────────────────────────────────────────────── */
 :root {
@@ -34,9 +50,10 @@
   --blue: #3498db;
 
   /* Typography */
-  --font-title: 'Cinzel', serif;
-  --font-body: 'Inter', sans-serif;
-  --font-lore: 'Crimson Pro', serif;
+  --font-title: 'Cinzel', Georgia, 'Times New Roman', serif;
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* No third webfont: lore/italic text uses the OS serif for zero download. */
+  --font-lore: Georgia, 'Times New Roman', serif;
 
   /* Spacing */
   --space-xs: 4px;
@@ -87,6 +104,7 @@ body {
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  text-rendering: optimizeSpeed;
 }
 
 #app {
