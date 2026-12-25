@@ -41,76 +41,57 @@
   let speechSupported = $state(false);
   let recognition: any = null;
   let interimText = $state('');
-  let lastSpeechRound = $state(0); // Track the round when speech was last active
-  let isSpeechResetting = $state(false); // Flag to indicate if speech is in a reset state
- 
-  $effect(() => {
-    if (typeof window !== 'undefined') {
-      const gameState = (window as any).gs;
-      const roundNumber = gameState?.game?.roundNumber ?? 0;
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SpeechRecognition) {
-        // Only initialize speech recognition if we're in an active rotation and not resetting
-        if (!lastSpeechRound || lastSpeechRound < roundNumber) {
-          speechSupported = true;
-          recognition = new SpeechRecognition();
-          recognition.continuous = true;
-          recognition.interimResults = true;
-          recognition.lang = 'id-ID';
- 
-          recognition.onresult = (event: any) => {
-            let currentInterim = '';
-            for (let i = event.resultIndex; i < event.results.length; ++i) {
-              if (event.results[i].isFinal) {
-                const finalTxt = event.results[i][0].transcript.trim();
-                argument = (argument.trim() ? argument.trim() + ' ' : '') + finalTxt + '. ';
-                interimText = '';
-              } else {
-                currentInterim += event.results[i][0].transcript;
-              }
-            }
-            interimText = currentInterim;
-          };
- 
-          recognition.onerror = (e: any) => {
-            console.error('Speech recognition error:', e);
-            isListening = false;
-            interimText = '';
-          };
- 
-          recognition.onend = () => {
-            isListening = false;
-            interimText = '';
-          };
-        }
-      }
-    }
-  });
- 
-  // Reset speech state when round changes or when explicitly resetting
+  let lastSpeechRound = $state(0); // Round when the current recognition was created
+
   $effect(() => {
     if (typeof window === 'undefined') return;
 
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+
     const roundNumber = (window as any).gs?.game?.roundNumber ?? 0;
-    if (lastSpeechRound !== roundNumber) {
-      // Round changed - reset speech state
+
+    // (Re)create the recognition instance when none exists or the round
+    // changed since the last creation.
+    if (!recognition || lastSpeechRound !== roundNumber) {
+      // Stop any previous session and start fresh for the new round.
+      isListening = false;
+      interimText = '';
       lastSpeechRound = roundNumber;
-      isListening = false;
-      interimText = '';
-      // Don't immediately reset speechSupported, let it be reinitialized in the next effect run
+
+      speechSupported = true;
+      recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'id-ID';
+
+      recognition.onresult = (event: any) => {
+        let currentInterim = '';
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          if (event.results[i].isFinal) {
+            const finalTxt = event.results[i][0].transcript.trim();
+            argument = (argument.trim() ? argument.trim() + ' ' : '') + finalTxt + '. ';
+            interimText = '';
+          } else {
+            currentInterim += event.results[i][0].transcript;
+          }
+        }
+        interimText = currentInterim;
+      };
+
+      recognition.onerror = (e: any) => {
+        console.error('Speech recognition error:', e);
+        isListening = false;
+        interimText = '';
+      };
+
+      recognition.onend = () => {
+        isListening = false;
+        interimText = '';
+      };
     }
   });
- 
-  // Watch for explicit reset (e.g., when game state changes)
-  $effect(() => {
-    if (isSpeechResetting) {
-      isListening = false;
-      interimText = '';
-      recognition = null;
-      speechSupported = false;
-    }
-  });
- 
+
   function toggleSpeech() {
     if (!recognition) return;
     if (isListening) {
@@ -119,11 +100,8 @@
       interimText = '';
     } else {
       try {
-        // Only start recognition if we're in a valid state
-        if (speechSupported && !isSpeechResetting) {
-          recognition.start();
-          isListening = true;
-        }
+        recognition.start();
+        isListening = true;
       } catch (e) {
         console.error('Failed to start speech recognition:', e);
       }
