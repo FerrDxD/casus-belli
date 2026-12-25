@@ -303,7 +303,7 @@
     </section>
 
     <!-- ── Rounds Section ── -->
-    <section class="form-section rounds-section">
+    <section class="form-section">
       <div class="section-eyebrow">
         <span class="eyebrow-icon">⏳</span>
         <span class="eyebrow-text">Panjang Kampanye {gs.campaignPreset ? '(Resmi 10 Ronde)' : ''}</span>
@@ -920,8 +920,6 @@
   }
 
   /* ── Rounds ── */
-  .rounds-section {}
-
   .rounds-display {
     display: flex;
     align-items: center;

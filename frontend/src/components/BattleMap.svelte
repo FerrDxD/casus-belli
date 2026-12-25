@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import type { KingdomState, Game, CombatResult } from '../lib/api.js';
   import type { HistoryEntry } from '../lib/gameState.svelte.js';
+  import { formatTerritory } from '../lib/format.js';
 
   let {
     game,
@@ -31,13 +32,14 @@
   let enemyTerritoryPercent = $derived(100 - myTerritoryPercent);
 
   // Unit markers on the battlefield
-  let unitMarkers = $state<Array<{
+  interface UnitMarker {
     id: number;
     type: string;
     x: number;
     fromLeft: boolean;
     age: number;
-  }>>([]);
+  }
+  let unitMarkers = $state<UnitMarker[]>([]);
   let nextMarkerId = 0;
   let lastHistoryLength = 0;
 
@@ -50,7 +52,7 @@
     const last = history[len - 1];
 
     const fromLeft = !last.isAI;
-    const newMarkers = [];
+    const newMarkers: UnitMarker[] = [];
     const unitType = last.combat.unitTriggered;
     const count = unitType === 'artillery' ? 1 : unitType === 'cavalry' ? 2 : 3;
 
@@ -122,9 +124,9 @@
     <!-- Center Clash Dominance Bar -->
     <div class="clash-dominance-bar">
       <div class="dominance-header">
-        <span class="dom-val" style="color: {game.player1KingdomColor}">{myTerritoryPercent.toFixed(0)}%</span>
+        <span class="dom-val" style="color: {game.player1KingdomColor}">{formatTerritory(myTerritoryPercent)}</span>
         <span class="dom-title">⚔ PENGUASAAN MEDAN PERANG ⚔</span>
-        <span class="dom-val" style="color: {game.player2KingdomColor}">{enemyTerritoryPercent.toFixed(0)}%</span>
+        <span class="dom-val" style="color: {game.player2KingdomColor}">{formatTerritory(enemyTerritoryPercent)}</span>
       </div>
       <div class="territory-track">
         {#each segments as seg (seg.index)}
@@ -316,7 +318,7 @@
           />
           <text x="0" y="291" text-anchor="middle" font-size="14">{getUnitIcon(marker.type)}</text>
           <!-- Floating unit name tag -->
-          <rect x="-35" y="250" width="70" height="16" fill="rgba(0,0,0,0.8)" rx="4" border="1px solid #f5c842" />
+          <rect x="-35" y="250" width="70" height="16" fill="rgba(0,0,0,0.8)" rx="4" stroke="#f5c842" stroke-width="1" />
           <text x="0" y="262" text-anchor="middle" font-size="9" fill="#f5c842" font-family="Cinzel" font-weight="700">
             {getUnitName(marker.type)}
           </text>

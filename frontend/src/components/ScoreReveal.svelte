@@ -20,9 +20,8 @@
     { key: 'retorika', label: 'Daya Retorika', icon: '🔥', color: '#e67e22' },
   ] as const;
 
-  function getScore(key: string): number {
-    if (!judgeResult) return 0;
-    return (judgeResult as Record<string, number>)[key] ?? 0;
+  function getScore(key: (typeof AXIS_CONFIG)[number]['key']): number {
+    return judgeResult?.[key] ?? 0;
   }
 
   function unitLabel(type: string | undefined) {

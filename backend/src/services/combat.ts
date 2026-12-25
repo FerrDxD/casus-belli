@@ -17,7 +17,8 @@ export interface CombatResult {
  */
 export function calculateCombat(
   scores: JudgeResult,
-  artilleryCooldown: number
+  artilleryCooldown: number,
+  maxRounds: number
 ): CombatResult {
   // Infantry: average of logic + relevance, scaled 0-100
   const infantryPower = ((scores.logika + scores.relevansi) / 2) * 10;
@@ -50,8 +51,13 @@ export function calculateCombat(
     totalDamage = Math.round(infantryPower * 0.5 + cavalryPower * 0.5);
   }
 
-  // Clamp to reasonable range (1–80 per turn max)
-  totalDamage = Math.max(1, Math.min(80, totalDamage));
+  // Clamp the base damage to 1–80, then scale it by campaign length:
+  // a top argument (base 80) deals 100 / maxRounds per turn.
+  const MAX_BASE_DAMAGE = 80;
+  totalDamage = Math.max(1, Math.min(MAX_BASE_DAMAGE, totalDamage));
+  const scaledDamage = Math.round(
+    (totalDamage * 100) / MAX_BASE_DAMAGE / Math.max(1, maxRounds)
+  );
 
   return {
     unitTriggered,
@@ -59,6 +65,6 @@ export function calculateCombat(
     cavalryPower,
     artilleryPower,
     artilleryTriggered,
-    totalDamage,
+    totalDamage: Math.max(1, scaledDamage),
   };
 }

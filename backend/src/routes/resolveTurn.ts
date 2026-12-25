@@ -5,11 +5,34 @@ import { eq, and } from "drizzle-orm";
 import {
   judgeArgument,
   resolveOpponentTurn,
+  EmptyAIResponseError,
   type JudgeResult,
 } from "../services/ai.js";
+
 import { calculateCombat } from "../services/combat.js";
 
 const resolveTurnRouter = new Hono();
+
+const AI_TURN_ATTEMPTS = 3;
+
+// Retry the AI turn when the provider sends an empty answer.
+async function runAITurnWithRetry(
+  input: Parameters<typeof resolveOpponentTurn>[0]
+) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await resolveOpponentTurn(input);
+    } catch (err) {
+      if (!(err instanceof EmptyAIResponseError) || attempt === AI_TURN_ATTEMPTS) {
+        throw err;
+      }
+      console.warn(
+        `AI turn returned an empty response (attempt ${attempt}/${AI_TURN_ATTEMPTS}), retrying`
+      );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+}
 
 type GameRow = typeof games.$inferSelect;
 type KingdomRow = typeof kingdomState.$inferSelect;
@@ -93,11 +116,15 @@ async function finalizeTurn(opts: {
   const { game, myKingdom, enemyKingdom, enemyPlayerId } = ctx;
 
   // 6. Calculate combat
-  const combat = calculateCombat(judgeResult, myKingdom.artilleryCooldown);
+  const combat = calculateCombat(
+    judgeResult,
+    myKingdom.artilleryCooldown,
+    game.maxRounds
+  );
 
-  // 7. Update enemy HP and territory
+  // 7. Update enemy HP and territory (0.5 territory points per damage)
   const newEnemyHp = Math.max(0, enemyKingdom.hp - combat.totalDamage);
-  const territoryShift = combat.totalDamage * 0.3; // % territory gained per damage point
+  const territoryShift = combat.totalDamage / 2;
   const newMyTerritory = Math.min(
     100,
     myKingdom.territoryPercent + territoryShift
@@ -228,7 +255,7 @@ resolveTurnRouter.post("/", async (c) => {
         return c.json({ error: "Only the AI player can skip the argument" }, 400);
       }
       const lastPlayerArg = ctx.history[ctx.history.length - 1];
-      const turn = await resolveOpponentTurn({
+      const turn = await runAITurnWithRetry({
         topic: ctx.game.topic,
         position: ctx.position,
         opponentArgument: lastPlayerArg?.content || "",
@@ -255,6 +282,13 @@ resolveTurnRouter.post("/", async (c) => {
 
     return c.json(isAITurn ? { ...result, argument } : result);
   } catch (err) {
+    if (err instanceof EmptyAIResponseError) {
+      console.error("Resolve turn error:", err.message);
+      return c.json(
+        { error: "AI tidak memberi jawaban. Coba kirim giliran lagi." },
+        503
+      );
+    }
     const msg = err instanceof Error ? err.message : String(err);
     console.error("Resolve turn error:", msg);
     return c.json({ error: `Failed to resolve turn: ${msg}` }, 500);

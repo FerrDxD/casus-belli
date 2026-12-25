@@ -7,6 +7,14 @@ export interface JudgeInput {
   history: Array<{ player: string; content: string }>;
 }
 
+// The provider answered 200 OK but with no text. Safe to retry.
+export class EmptyAIResponseError extends Error {
+  constructor(provider: string) {
+    super(`AI provider "${provider}" returned an empty response`);
+    this.name = "EmptyAIResponseError";
+  }
+}
+
 export interface JudgeResult {
   logika: number;
   faktual: number;
@@ -113,25 +121,25 @@ async function callAI(
 
   const raw = await res.text();
   if (!res.ok) {
-    throw new Error(
-      `AI provider "${provider}" returned ${res.status}: ${raw.slice(0, 500)}`
+    console.error(
+      `AI provider "${provider}" HTTP ${res.status}: ${raw.slice(0, 500)}`
     );
+    throw new Error(`AI provider "${provider}" returned HTTP ${res.status}`);
   }
 
   let data: any;
   try {
     data = JSON.parse(raw);
   } catch {
-    throw new Error(
-      `AI provider "${provider}" returned non-JSON response: ${raw.slice(0, 500)}`
+    console.error(
+      `AI provider "${provider}" non-JSON response: ${raw.slice(0, 500)}`
     );
+    throw new Error(`AI provider "${provider}" returned a non-JSON response`);
   }
 
   const text = extractText(provider, data);
   if (!text) {
-    throw new Error(
-      `AI provider "${provider}" returned an empty response: ${raw.slice(0, 500)}`
-    );
+    throw new EmptyAIResponseError(provider);
   }
   return text;
 }
@@ -270,7 +278,8 @@ Nilai argumen ini sesuai rubrik.`;
   try {
     raw = parseJsonObject<Partial<JudgeResult>>(text);
   } catch {
-    throw new Error(`AI Judge returned invalid JSON: ${text}`);
+    console.error(`AI Judge invalid JSON: ${text.slice(0, 500)}`);
+    throw new Error("AI Judge returned invalid JSON");
   }
 
   return normalizeJudgeResult(raw);

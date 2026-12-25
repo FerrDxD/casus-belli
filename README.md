@@ -76,15 +76,18 @@ Casus Belli is architected for ultra-low latency, serverless scalability, and re
 
 ## ⚔️ Combat Engine & Damage Mathematics
 
-When an argument is submitted, the backend evaluates the scores ($S_L, S_R, S_F \in [0, 100]$ for Logic, Rhetoric, and Facts) and applies the following combat rules:
+Each argument is scored from 0 to 10 on logic, facts, relevance and rhetoric. Damage works as follows:
 
-1. **Unit Trigger Determination**:
-   $$\text{Unit} = \begin{cases} \text{Artillery} & \text{if } S_F \ge 85 \text{ and Cooldown} == 0 \\ \text{Cavalry} & \text{if } S_R > S_L \text{ and } S_R > S_F \\ \text{Infantry} & \text{otherwise} \end{cases}$$
+1. **Unit powers**:
+   - Infantry = average(logic, relevance) × 10
+   - Cavalry = rhetoric × 10 × 1.5 if the argument counters the previous one
+   - Artillery = facts × 15 if facts ≥ 8 and cooldown is 0
 
-2. **Damage Computation**:
-   $$\text{BaseDamage} = (0.4 \times S_L) + (0.35 \times S_R) + (0.25 \times S_F)$$
-   $$\text{TotalDamage} = \text{BaseDamage} \times \text{Multiplier}(\text{Unit}) \times \text{FallacyPenalty}$$
-   *(Where FallacyPenalty = $0.5$ if an informal fallacy is flagged by the AI Judge, otherwise $1.0$).*
+2. **Base damage**: weighted average of the unit powers (infantry 50%, cavalry 50%; with artillery: infantry 30%, cavalry 30%, artillery 40%), rounded and clamped to 1–80.
+
+3. **Campaign scaling**: `damage = max(1, round(baseDamage × 1.25 / maxRounds))`. A top argument (base 80) deals `round(100 / maxRounds)` damage per turn, so a game lasts about `maxRounds` rounds. HP is 100.
+
+4. **Territory**: each hit shifts territory by `damage × 0.5` percentage points. A full game of top arguments moves territory at most 50 points. When `maxRounds` is reached with both sides alive, the side with more territory wins.
 
 ---
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { gs } from '../lib/gameState.svelte.js';
+  import { formatTerritory } from '../lib/format.js';
 
   let copied = $state(false);
 
@@ -70,7 +71,7 @@
         </div>
         <div class="stat">
           <div class="stat-value" style="color: var(--green)">
-            {gs.player1Kingdom.territoryPercent.toFixed(0)}%
+            {formatTerritory(gs.player1Kingdom.territoryPercent)}
           </div>
           <div class="stat-label">Wilayah Akhirmu</div>
         </div>
