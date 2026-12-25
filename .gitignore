@@ -73,3 +73,5 @@ temp/
 # ── AI / Tooling Local Directories ──────────────────────────────
 .gemini/
 .antigravity/
+.vercel
+.env*
