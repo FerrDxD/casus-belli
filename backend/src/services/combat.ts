@@ -68,3 +68,16 @@ export function calculateCombat(
     totalDamage: Math.max(1, scaledDamage),
   };
 }
+
+// Each damage point moves territory by 0.5 percentage points, clamped to 0–100.
+export function shiftTerritory(
+  myTerritoryPercent: number,
+  enemyTerritoryPercent: number,
+  totalDamage: number
+): { newMyTerritory: number; newEnemyTerritory: number } {
+  const territoryShift = totalDamage / 2;
+  return {
+    newMyTerritory: Math.min(100, myTerritoryPercent + territoryShift),
+    newEnemyTerritory: Math.max(0, enemyTerritoryPercent - territoryShift),
+  };
+}

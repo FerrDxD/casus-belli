@@ -4,35 +4,13 @@ import { games, kingdomState, argumentsTable } from "../db/schema.js";
 import { eq, and } from "drizzle-orm";
 import {
   judgeArgument,
-  resolveOpponentTurn,
+  resolveOpponentTurnWithRetry,
   EmptyAIResponseError,
   type JudgeResult,
 } from "../services/ai.js";
-
-import { calculateCombat } from "../services/combat.js";
+import { calculateCombat, shiftTerritory } from "../services/combat.js";
 
 const resolveTurnRouter = new Hono();
-
-const AI_TURN_ATTEMPTS = 3;
-
-// Retry the AI turn when the provider sends an empty answer.
-async function runAITurnWithRetry(
-  input: Parameters<typeof resolveOpponentTurn>[0]
-) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await resolveOpponentTurn(input);
-    } catch (err) {
-      if (!(err instanceof EmptyAIResponseError) || attempt === AI_TURN_ATTEMPTS) {
-        throw err;
-      }
-      console.warn(
-        `AI turn returned an empty response (attempt ${attempt}/${AI_TURN_ATTEMPTS}), retrying`
-      );
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
-  }
-}
 
 type GameRow = typeof games.$inferSelect;
 type KingdomRow = typeof kingdomState.$inferSelect;
@@ -122,16 +100,12 @@ async function finalizeTurn(opts: {
     game.maxRounds
   );
 
-  // 7. Update enemy HP and territory (0.5 territory points per damage)
+  // 7. Update enemy HP and territory
   const newEnemyHp = Math.max(0, enemyKingdom.hp - combat.totalDamage);
-  const territoryShift = combat.totalDamage / 2;
-  const newMyTerritory = Math.min(
-    100,
-    myKingdom.territoryPercent + territoryShift
-  );
-  const newEnemyTerritory = Math.max(
-    0,
-    enemyKingdom.territoryPercent - territoryShift
+  const { newMyTerritory, newEnemyTerritory } = shiftTerritory(
+    myKingdom.territoryPercent,
+    enemyKingdom.territoryPercent,
+    combat.totalDamage
   );
 
   // 8. Update artillery cooldown
@@ -255,7 +229,7 @@ resolveTurnRouter.post("/", async (c) => {
         return c.json({ error: "Only the AI player can skip the argument" }, 400);
       }
       const lastPlayerArg = ctx.history[ctx.history.length - 1];
-      const turn = await runAITurnWithRetry({
+      const turn = await resolveOpponentTurnWithRetry({
         topic: ctx.game.topic,
         position: ctx.position,
         opponentArgument: lastPlayerArg?.content || "",

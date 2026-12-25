@@ -457,3 +457,24 @@ Argumen lawan yang harus kamu counter: "${input.opponentArgument}"${historyBlock
     judgeResult: judgeConfig ? judgeResult : calibrateSelfJudge(judgeResult),
   };
 }
+
+const AI_TURN_ATTEMPTS = 3;
+
+// Retry the AI turn when the provider sends an empty answer.
+export async function resolveOpponentTurnWithRetry(
+  input: OpponentInput
+): Promise<OpponentTurnResult> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await resolveOpponentTurn(input);
+    } catch (err) {
+      if (!(err instanceof EmptyAIResponseError) || attempt === AI_TURN_ATTEMPTS) {
+        throw err;
+      }
+      console.warn(
+        `AI turn returned an empty response (attempt ${attempt}/${AI_TURN_ATTEMPTS}), retrying`
+      );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+}
