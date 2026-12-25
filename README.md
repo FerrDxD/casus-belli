@@ -151,6 +151,7 @@ Notes:
 * `AI_MODEL` overrides the default model for any provider.
 * `AI_API_KEY` overrides the provider-specific key when set.
 * If `AI_PROVIDER` is empty, the server auto-detects from whichever key or base URL is set.
+* **Separate judge model (optional, recommended):** set `AI_JUDGE_MODEL` to score both players' arguments with a different model than the one that wrote the AI argument. `AI_JUDGE_BASE_URL` and `AI_JUDGE_API_KEY` point the judge at any OpenAI-compatible endpoint (leave the key empty for keyless endpoints); without them the judge uses the main provider and endpoint. Without a separate judge, the AI self-judge score is lowered by 0.9 points, the bias measured against an independent judge model.
 
 Example — OpenAI-compatible endpoint (OpenRouter):
 ```env
@@ -167,6 +168,13 @@ AI_BASE_URL="http://localhost:11434/v1"
 AI_MODEL="llama3.1"
 ```
 
+Example — separate judge model (removes self-judge bias):
+```env
+AI_JUDGE_BASE_URL="https://ai-gateway.kilo.ai/api/v1"
+AI_JUDGE_MODEL="upstage/solar-mini-4-5-free"
+# AI_JUDGE_API_KEY=""   # leave empty only for keyless endpoints
+```
+
 ---
 
 ## 📖 Complete REST API Reference
@@ -176,7 +184,7 @@ AI_MODEL="llama3.1"
 | `POST` | `/api/games` | `{ topic, player1KingdomName, player2KingdomName, ... }` | Initializes a new battle match & kingdom states. |
 | `GET` | `/api/games/:id` | `params: { id: string }` | Returns full game state, territory %, and history. |
 | `POST` | `/api/judge` | `{ topic, argument, history }` | Invokes the configured AI provider to score Logic, Rhetoric, Facts. |
-| `POST` | `/api/resolve-turn` | `{ gameId, playerId, argument? }` | Executes complete turn cycle, computes combat damage. Without `argument`, the AI player writes and judges its turn in one AI call. |
+| `POST` | `/api/resolve-turn` | `{ gameId, playerId, argument? }` | Executes complete turn cycle, computes combat damage. Without `argument`, the AI player writes and judges its turn (one call, or two calls when a separate judge model is configured). With `AI_JUDGE_*`, both players' arguments are scored by that judge model; without it, self-judge scores are lowered by 0.9 points. |
 | `GET` | `/health` | *None* | Service health probe & uptime diagnostic. |
 
 ---

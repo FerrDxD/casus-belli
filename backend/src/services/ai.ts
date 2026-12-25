@@ -1,4 +1,4 @@
-import { getAIConfig } from "../config.js";
+import { getAIConfig, getJudgeAIConfig, type AIConfig } from "../config.js";
 
 export interface JudgeInput {
   topic: string;
@@ -26,9 +26,9 @@ export interface JudgeResult {
 async function callAI(
   system: string,
   prompt: string,
-  options: { json?: boolean; maxTokens?: number } = {}
+  options: { json?: boolean; maxTokens?: number; config?: AIConfig } = {}
 ): Promise<string> {
-  const { provider, apiKey, model, baseUrl } = getAIConfig();
+  const { provider, apiKey, model, baseUrl } = options.config ?? getAIConfig();
 
   if (!model) {
     throw new Error(
@@ -196,7 +196,7 @@ const RUBRIC_TEXT = `Nilai argumen di 4 axis (skala 0-10, boleh desimal):
 3. relevansi: seberapa langsung menyerang inti topik
 4. retorika: kejelasan + ketajaman, BONUS jika eksplisit membantah
    argumen lawan sebelumnya (set explicitly_counters_previous: true hanya
-   jika argumen benar-benar menyebut poin lawan)
+   jika argumen benar-benar menyebut poin lawan; jika ragu, set false)
 
 Berikan juga:
 - reasoning: 1-2 kalimat kenapa skor segini (untuk ditampilkan ke pemain
@@ -259,7 +259,11 @@ Nilai argumen ini sesuai rubrik.`;
 
   const text = await callAI(JUDGE_SYSTEM_PROMPT, prompt, {
     json: true,
-    maxTokens: 1024,
+    // Reasoning models spend part of this budget on hidden reasoning before
+    // the JSON answer, so 1024 tokens can cut the JSON off mid-object.
+    maxTokens: 2048,
+    // Both players' arguments go to the same judge model when one is set.
+    config: getJudgeAIConfig() ?? undefined,
   });
 
   let raw: Partial<JudgeResult>;
@@ -322,7 +326,7 @@ PERAN 1 — DEBATER (isi field "argument"):
 Kamu debater berpengalaman yang sedang berdebat di kompetisi. Tulis balasan untuk posisimu.
 ${OPPONENT_RULES}
 
-PERAN 2 — HAKIM INDEPENDEN (isi field "penilaian"):
+PERAN 2 — HAKIM (isi field "penilaian"):
 Nilai field "argument" yang baru kamu tulis, bukan argumen lawan. Pakai rubrik yang sama dengan penilaian argumen manusia. Saat menilai, anggap teks itu ditulis pemain lain:
 - Jangan menaikkan atau menurunkan skor karena kamu yang menulisnya.
 - Nilai teksnya saja. Maksud yang tidak tertulis tidak dihitung.
@@ -343,6 +347,22 @@ WAJIB output HANYA JSON, tidak ada teks lain, format:
   }
 }`;
 
+// A model scored its own argument 0.9 points higher on average than an
+// independent judge model did (Upstage Solar Mini 4.5, 6 AI arguments).
+// Subtract that amount from self-judged AI scores so both players are scored
+// by the same standard.
+function calibrateSelfJudge(result: JudgeResult): JudgeResult {
+  const lower = (value: number) =>
+    Math.max(0, Math.round((value - 0.9) * 10) / 10);
+  return {
+    ...result,
+    logika: lower(result.logika),
+    faktual: lower(result.faktual),
+    relevansi: lower(result.relevansi),
+    retorika: lower(result.retorika),
+  };
+}
+
 export interface OpponentTurnResult {
   argument: string;
   judgeResult: JudgeResult;
@@ -356,55 +376,75 @@ interface CombinedOpponentResponse {
 export async function resolveOpponentTurn(
   input: OpponentInput
 ): Promise<OpponentTurnResult> {
-  const prompt = `Topik debat: "${input.topic}"
+  const judgeConfig = getJudgeAIConfig();
+
+  // Without a separate judge, one call does both jobs: the main model writes
+  // its argument and scores it. The score is then calibrated for self-judge
+  // bias. A broken answer falls through to the two-call path below.
+  if (!judgeConfig) {
+    const prompt = `Topik debat: "${input.topic}"
 Posisimu: ${positionLabel(input.position)}
 Argumen lawan yang harus kamu counter: "${input.opponentArgument}"${historyBlock(input.history)}
 
 1. Tulis counter-argumenmu di field "argument".
 2. Nilai argumen itu di field "penilaian" sesuai rubrik.`;
 
-  try {
-    const text = await callAI(OPPONENT_TURN_SYSTEM_PROMPT, prompt, {
-      json: true,
-      maxTokens: 1400,
-    });
+    try {
+      const text = await callAI(OPPONENT_TURN_SYSTEM_PROMPT, prompt, {
+        json: true,
+        maxTokens: 2048,
+      });
 
-    const raw = parseJsonObject<CombinedOpponentResponse>(text);
-    const argument =
-      typeof raw.argument === "string" ? raw.argument.trim() : "";
-    const penilaian = raw.penilaian;
+      const raw = parseJsonObject<CombinedOpponentResponse>(text);
+      const argument =
+        typeof raw.argument === "string" ? raw.argument.trim() : "";
+      const penilaian = raw.penilaian;
 
-    if (!argument || !penilaian || typeof penilaian !== "object") {
-      throw new Error("Combined response is missing argument or penilaian");
-    }
-    // Every score must be a real number; otherwise fall back instead of
-    // scoring the AI argument as all zeros.
-    for (const key of ["logika", "faktual", "relevansi", "retorika"] as const) {
-      const value: unknown = (penilaian as Record<string, unknown>)[key];
-      if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) {
-        throw new Error(`Combined response has an invalid ${key} score`);
+      if (!argument || !penilaian || typeof penilaian !== "object") {
+        throw new Error("Combined response is missing argument or penilaian");
       }
+      // Every score must be a real number; otherwise fall back instead of
+      // scoring the AI argument as all zeros.
+      for (const key of [
+        "logika",
+        "faktual",
+        "relevansi",
+        "retorika",
+      ] as const) {
+        const value: unknown = (penilaian as Record<string, unknown>)[key];
+        if (
+          value === null ||
+          value === undefined ||
+          value === "" ||
+          !Number.isFinite(Number(value))
+        ) {
+          throw new Error(`Combined response has an invalid ${key} score`);
+        }
+      }
+
+      return {
+        argument,
+        judgeResult: calibrateSelfJudge(normalizeJudgeResult(penilaian)),
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `Combined opponent turn failed, falling back to two calls: ${msg}`
+      );
     }
-
-    return {
-      argument,
-      judgeResult: normalizeJudgeResult(penilaian),
-    };
-  } catch (err) {
-    // Safety net: if the combined answer is broken, fall back to the old
-    // two-call path so the turn still finishes.
-    const msg = err instanceof Error ? err.message : String(err);
-    console.warn(
-      `Combined opponent turn failed, falling back to two calls: ${msg}`
-    );
-
-    const argument = await generateOpponentArgument(input);
-    const judgeResult = await judgeArgument({
-      topic: input.topic,
-      position: input.position,
-      argument,
-      history: input.history,
-    });
-    return { argument, judgeResult };
   }
+
+  // Two calls: the main model writes the argument, then judgeArgument scores
+  // it with the separate judge model, or with the main model (self-judge).
+  const argument = await generateOpponentArgument(input);
+  const judgeResult = await judgeArgument({
+    topic: input.topic,
+    position: input.position,
+    argument,
+    history: input.history,
+  });
+  return {
+    argument,
+    judgeResult: judgeConfig ? judgeResult : calibrateSelfJudge(judgeResult),
+  };
 }

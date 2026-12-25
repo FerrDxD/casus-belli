@@ -110,6 +110,28 @@ export function getAIConfig(): AIConfig {
   return { provider, apiKey, model, baseUrl };
 }
 
+/**
+ * Optional separate judge model that scores both players' arguments.
+ * AI_JUDGE_MODEL enables it; AI_JUDGE_BASE_URL and AI_JUDGE_API_KEY point it
+ * at any OpenAI-compatible endpoint. Returns null when unset or when the
+ * judge model is the main model, which would still judge its own argument.
+ */
+export function getJudgeAIConfig(): AIConfig | null {
+  const main = getAIConfig();
+  const model = pick(process.env.AI_JUDGE_MODEL);
+  if (!model || model === main.model) return null;
+
+  const judgeBaseUrl = pick(process.env.AI_JUDGE_BASE_URL);
+  if (!judgeBaseUrl) return { ...main, model };
+
+  return {
+    provider: "openai-compatible",
+    apiKey: pick(process.env.AI_JUDGE_API_KEY),
+    model,
+    baseUrl: judgeBaseUrl.replace(/\/+$/, ""),
+  };
+}
+
 export function describeAIConfig(): string {
   const cfg = getAIConfig();
   return `${cfg.provider} (model: ${cfg.model || "unset"}, base: ${cfg.baseUrl || "unset"})`;

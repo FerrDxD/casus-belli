@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { KingdomState, Game, CombatResult } from '../lib/api.js';
   import type { HistoryEntry } from '../lib/gameState.svelte.js';
 
@@ -38,11 +39,15 @@
     age: number;
   }>>([]);
   let nextMarkerId = 0;
+  let lastHistoryLength = 0;
 
-  // When history changes, trigger unit animation
+  // When a new history entry arrives, trigger unit animation.
+  // Read unitMarkers through untrack so writing it here does not re-run the effect.
   $effect(() => {
-    const last = history[history.length - 1];
-    if (!last) return;
+    const len = history.length;
+    if (len === 0 || len === lastHistoryLength) return;
+    lastHistoryLength = len;
+    const last = history[len - 1];
 
     const fromLeft = !last.isAI;
     const newMarkers = [];
@@ -59,7 +64,7 @@
       });
     }
 
-    unitMarkers = [...unitMarkers, ...newMarkers];
+    unitMarkers = [...untrack(() => unitMarkers), ...newMarkers];
 
     // Remove old markers after 4.5s
     setTimeout(() => {
