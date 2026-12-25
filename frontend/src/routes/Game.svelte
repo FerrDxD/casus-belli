@@ -12,6 +12,8 @@
   let loading = $state(false);
   let aiThinking = $state(false);
   let error = $state('');
+  // Optimistic entry shown in the chronicle while the judge is still scoring.
+  let pendingArgument = $state('');
 
   let showScoreReveal = $state(false);
   let revealJudge = $state<JudgeResult | null>(null);
@@ -53,8 +55,9 @@
     }
   }
 
-  // Floating ember particles for RPG atmosphere
-  const embers = Array.from({ length: 30 }, (_, i) => ({
+  // Floating ember particles for RPG atmosphere. Kept modest so low-end
+  // phones do not animate dozens of blurred layers at once.
+  const embers = Array.from({ length: 16 }, (_, i) => ({
     id: i,
     x: Math.random() * 100,
     size: 1.5 + Math.random() * 2.5,
@@ -70,23 +73,33 @@
   }
 
   async function submitArgument() {
-    if (!gs.game || !gs.player1Kingdom || !gs.player2Kingdom) return;
+    if (loading || !gs.game || !gs.player1Kingdom || !gs.player2Kingdom) return;
+
+    const submitted = argument.trim();
+    const gameId = gs.game.id;
 
     loading = true;
     error = '';
+    // Optimistic UI: lock the decree in and show it immediately while the AI
+    // judge scores it. Restore the draft if the request fails.
+    pendingArgument = submitted;
+    argument = '';
 
     let res: ResolveTurnResponse | null = null;
 
     try {
       res = await api.resolveTurn({
-        gameId: gs.game.id,
+        gameId,
         playerId: gs.myPlayerId,
-        argument: argument.trim(),
+        argument: submitted,
       });
+
+      // The player may have navigated away while the judge was thinking.
+      if (!gs.game || gs.game.id !== gameId) return;
 
       const entry: HistoryEntry = {
         player: gs.game.player1KingdomName,
-        content: argument.trim(),
+        content: submitted,
         judgeResult: res.judgeResult,
         combat: res.combat,
         isAI: false,
@@ -105,10 +118,11 @@
       revealJudge = res.judgeResult;
       revealCombat = res.combat;
       showScoreReveal = true;
-      argument = '';
     } catch (e: unknown) {
       error = e instanceof Error ? e.message : 'Gagal mengirim dekret argumen';
+      if (!argument) argument = submitted;
     } finally {
+      pendingArgument = '';
       loading = false;
     }
 
@@ -171,6 +185,15 @@
     } finally {
       aiThinking = false;
     }
+  }
+
+  // If the AI turn request fails, the game is still waiting for the AI player.
+  // Without a retry the player would be stuck on the waiting desk forever.
+  function retryAITurn() {
+    if (aiThinking) return;
+    error = '';
+    aiThinking = true;
+    finishAITurn(fetchAITurn());
   }
 
   function unitLabel(type: string) {
@@ -285,6 +308,9 @@
           <div class="waiting-emblem">🛡</div>
           <h3>Giliran Lawan Beraksi</h3>
           <p class="text-muted">Menunggu pergerakan lawan di medan perang...</p>
+          <button type="button" class="btn-retry-ai" onclick={retryAITurn}>
+            ↻ Coba Giliran AI Lagi
+          </button>
         </div>
       {/if}
     </div>
@@ -313,7 +339,22 @@
         <hr class="gold-divider" style="margin: 0.5rem 0 1rem 0;" />
 
         <div class="chronicles-list">
-          {#if gs.history.length === 0}
+          {#if pendingArgument}
+            <div class="history-scroll player-scroll pending-scroll" aria-busy="true">
+              <div class="scroll-top">
+                <span class="who-badge player">👑 {gs.game.player1KingdomName}</span>
+                <span class="pending-badge">⚖️ Menunggu penilaian hakim...</span>
+              </div>
+              <p class="arg-text">"{pendingArgument}"</p>
+              <div class="pending-skeleton" aria-hidden="true">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+          {/if}
+
+          {#if gs.history.length === 0 && !pendingArgument}
             <div class="empty-chronicle">
               <span class="empty-icon">🕊</span>
               <p class="empty-text">
@@ -428,7 +469,6 @@
     bottom: -10px;
     border-radius: 50%;
     background: radial-gradient(circle, #f5c842 0%, rgba(245, 120, 30, 0.6) 50%, transparent 70%);
-    filter: blur(0.5px);
     animation: emberRise var(--duration, 10s) ease-in infinite;
     animation-delay: var(--delay, 0s);
   }
@@ -577,6 +617,23 @@
     padding: 2rem;
   }
 
+  .btn-retry-ai {
+    margin-top: 0.25rem;
+    padding: 0.55rem 1rem;
+    border-radius: 999px;
+    border: 1px solid rgba(245, 200, 66, 0.4);
+    background: rgba(245, 200, 66, 0.1);
+    color: var(--gold-bright);
+    font-family: var(--font-title);
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+  }
+
+  .btn-retry-ai:hover {
+    background: rgba(245, 200, 66, 0.18);
+  }
+
   .thinking-emblem, .waiting-emblem {
     font-size: 2.5rem;
     animation: float-pulse 3s ease-in-out infinite;
@@ -714,6 +771,42 @@
   .player-scroll {
     border-left-color: var(--gold-warm);
     background: linear-gradient(135deg, rgba(212, 160, 23, 0.06), rgba(10, 10, 20, 0.7));
+  }
+
+  .pending-scroll {
+    border-style: dashed;
+    border-left-style: solid;
+    opacity: 0.9;
+  }
+
+  .pending-badge {
+    font-family: var(--font-title);
+    font-size: 0.68rem;
+    color: var(--parchment-dark);
+    letter-spacing: 0.04em;
+  }
+
+  .pending-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .pending-skeleton span {
+    display: block;
+    height: 10px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #141422 25%, #1c1c2e 50%, #141422 75%);
+    background-size: 200% 100%;
+    animation: pending-shimmer 1.2s linear infinite;
+  }
+
+  .pending-skeleton span:nth-child(1) { width: 78%; }
+  .pending-skeleton span:nth-child(2) { width: 56%; }
+  .pending-skeleton span:nth-child(3) { width: 34%; }
+
+  @keyframes pending-shimmer {
+    to { background-position: -200% 0; }
   }
 
   .ai-scroll {
