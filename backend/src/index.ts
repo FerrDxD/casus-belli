@@ -21,6 +21,24 @@ app.use(
   })
 );
 
+// Lightweight request tracing: one structured log line per API request plus a
+// Server-Timing header the browser can read in DevTools / RUM.
+app.use("/api/*", async (c, next) => {
+  const startedAt = performance.now();
+  await next();
+  const durationMs = Math.round((performance.now() - startedAt) * 10) / 10;
+  c.header("Server-Timing", `app;dur=${durationMs}`);
+  console.log(
+    JSON.stringify({
+      type: "request",
+      method: c.req.method,
+      path: c.req.path,
+      status: c.res.status,
+      durationMs,
+    })
+  );
+});
+
 // Health check
 app.get("/health", (c) => {
   const ai = getAIConfig();
