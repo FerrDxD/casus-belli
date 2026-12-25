@@ -8,12 +8,12 @@ import {
   EmptyAIResponseError,
   type JudgeResult,
 } from "../services/ai.js";
-import { calculateCombat, shiftTerritory } from "../services/combat.js";
+import { calculateCombat, shiftTerritory, type UnitType } from "../services/combat.js";
 
 const resolveTurnRouter = new Hono();
 
 type GameRow = typeof games.$inferSelect;
-type KingdomRow = typeof kingdomState.$inferSelect;
+export type KingdomRow = typeof kingdomState.$inferSelect;
 
 export interface TurnContext {
   game: GameRow;
@@ -84,9 +84,23 @@ async function loadTurnContext(
   };
 }
 
+export interface ArgumentRecord {
+  gameId: string;
+  playerId: string;
+  roundNumber: number;
+  content: string;
+  scoreLogika: number;
+  scoreFactual: number;
+  scoreRelevansi: number;
+  scoreRetorika: number;
+  explicitlyCountersPrevious: boolean;
+  reasoning: string;
+  flaggedFallacy: string | null;
+  unitTriggered: UnitType;
+  damageDealt: number;
+}
+
 export interface FinalizeTurnResult {
-  judgeResult: JudgeResult;
-  combat: ReturnType<typeof calculateCombat>;
   newEnemyHp: number;
   newMyTerritory: number;
   newEnemyTerritory: number;
@@ -94,6 +108,7 @@ export interface FinalizeTurnResult {
   newArtilleryCooldown: number;
   nextTurn: string;
   gameStatus: "active" | "finished";
+  argumentRecord: ArgumentRecord;
 }
 
 /**
@@ -136,9 +151,23 @@ export function resolveTurnResult(opts: {
     newStatus = "finished";
   }
 
+  const argumentRecord: ArgumentRecord = {
+    gameId: game.id,
+    playerId,
+    roundNumber: game.roundNumber,
+    content: argument,
+    scoreLogika: judgeResult.logika,
+    scoreFactual: judgeResult.faktual,
+    scoreRelevansi: judgeResult.relevansi,
+    scoreRetorika: judgeResult.retorika,
+    explicitlyCountersPrevious: judgeResult.explicitly_counters_previous,
+    reasoning: judgeResult.reasoning ?? "",
+    flaggedFallacy: judgeResult.flagged_fallacy,
+    unitTriggered: combat.unitTriggered,
+    damageDealt: combat.totalDamage,
+  };
+
   return {
-    judgeResult,
-    combat,
     newEnemyHp,
     newMyTerritory,
     newEnemyTerritory,
@@ -146,6 +175,7 @@ export function resolveTurnResult(opts: {
     newArtilleryCooldown,
     nextTurn,
     gameStatus: newStatus,
+    argumentRecord,
   };
 }
 
@@ -161,37 +191,20 @@ export async function finalizeTurn(opts: {
   judgeResult: JudgeResult;
 }): Promise<FinalizeTurnResult> {
   const result = resolveTurnResult(opts);
-  const { ctx, playerId, argument, judgeResult } = opts;
-  const { game, myKingdom, enemyKingdom, enemyPlayerId } = ctx;
-
-  const newArtilleryCooldown = result.newArtilleryCooldown;
+  const { game, enemyPlayerId } = opts.ctx;
 
   await Promise.all([
-    db.insert(argumentsTable).values({
-      gameId: game.id,
-      playerId,
-      roundNumber: game.roundNumber,
-      content: argument,
-      scoreLogika: judgeResult.logika,
-      scoreFactual: judgeResult.faktual,
-      scoreRelevansi: judgeResult.relevansi,
-      scoreRetorika: judgeResult.retorika,
-      explicitlyCountersPrevious: judgeResult.explicitly_counters_previous,
-      reasoning: judgeResult.reasoning,
-      flaggedFallacy: judgeResult.flagged_fallacy,
-      unitTriggered: result.combat.unitTriggered,
-      damageDealt: result.combat.totalDamage,
-    }),
+    db.insert(argumentsTable).values(result.argumentRecord),
     db
       .update(kingdomState)
       .set({
-        artilleryCooldown: newArtilleryCooldown,
+        artilleryCooldown: result.newArtilleryCooldown,
         territoryPercent: result.newMyTerritory,
       })
       .where(
         and(
           eq(kingdomState.gameId, game.id),
-          eq(kingdomState.playerId, playerId)
+          eq(kingdomState.playerId, opts.playerId)
         )
       ),
     db

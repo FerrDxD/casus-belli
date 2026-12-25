@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { resolveTurnResult } from "./resolveTurn.js";
 import type { TurnContext } from "./resolveTurn.js";
 import type { JudgeResult } from "../services/ai.js";
+import type { KingdomRow } from "./resolveTurn.js";
 
 const GAME_ID = "11111111-1111-1111-1111-111111111111";
 const PLAYER1_ID = "22222222-2222-2222-2222-222222222222";
@@ -21,42 +22,63 @@ function judgeResult(overrides: Partial<JudgeResult> = {}): JudgeResult {
   };
 }
 
-function context(overrides: Partial<TurnContext> = {}): TurnContext {
+function baseGame(overrides: Partial<TurnContext["game"]> = {}): TurnContext["game"] {
   return {
-    game: {
-      id: GAME_ID,
-      topic: "Topik uji",
-      mode: "pvai",
-      status: "active",
-      player1Id: PLAYER1_ID,
-      player2Id: PLAYER2_ID,
-      player1KingdomName: "Kerajaan Pemain",
-      player2KingdomName: "Kerajaan AI",
-      player1KingdomColor: "#e74c3c",
-      player2KingdomColor: "#3498db",
-      currentTurn: PLAYER1_ID,
-      roundNumber: 1,
-      maxRounds: 10,
-      createdAt: new Date(),
-    },
-    myKingdom: {
-      id: "k1",
-      gameId: GAME_ID,
-      playerId: PLAYER1_ID,
-      hp: 100,
-      territoryPercent: 50,
-      artilleryCooldown: 0,
-      unitsOnField: [],
-    },
-    enemyKingdom: {
-      id: "k2",
-      gameId: GAME_ID,
-      playerId: PLAYER2_ID,
-      hp: 100,
-      territoryPercent: 50,
-      artilleryCooldown: 0,
-      unitsOnField: [],
-    },
+    id: GAME_ID,
+    topic: "Topik uji",
+    mode: "pvai",
+    status: "active",
+    player1Id: PLAYER1_ID,
+    player2Id: PLAYER2_ID,
+    player1KingdomName: "Kerajaan Pemain",
+    player2KingdomName: "Kerajaan AI",
+    player1KingdomColor: "#e74c3c",
+    player2KingdomColor: "#3498db",
+    currentTurn: PLAYER1_ID,
+    roundNumber: 1,
+    maxRounds: 10,
+    createdAt: new Date(),
+    ...overrides,
+  };
+}
+
+function baseKingdom(
+  id: string,
+  playerId: string,
+  gameId: string,
+  overrides: Partial<KingdomRow> = {}
+): KingdomRow {
+  return {
+    id,
+    gameId,
+    playerId,
+    hp: 100,
+    territoryPercent: 50,
+    artilleryCooldown: 0,
+    unitsOnField: [],
+    ...overrides,
+  };
+}
+
+function context(overrides: Partial<TurnContext> = {}): TurnContext {
+  if ("game" in overrides) {
+    const game = (overrides as { game: TurnContext["game"] }).game;
+    const { game: _g, ...rest } = overrides as Partial<TurnContext>;
+    return {
+      game,
+      myKingdom: baseKingdom("k1", PLAYER1_ID, GAME_ID),
+      enemyKingdom: baseKingdom("k2", PLAYER2_ID, GAME_ID),
+      enemyPlayerId: PLAYER2_ID,
+      history: [],
+      position: "pro",
+      ...rest,
+    };
+  }
+
+  return {
+    game: baseGame(),
+    myKingdom: baseKingdom("k1", PLAYER1_ID, GAME_ID),
+    enemyKingdom: baseKingdom("k2", PLAYER2_ID, GAME_ID),
     enemyPlayerId: PLAYER2_ID,
     history: [],
     position: "pro",
@@ -82,29 +104,13 @@ test("resolveTurn reduces enemy HP and shifts territory for a strong argument", 
   assert.equal(result.newRound, 1, "round stays 1 on player1 turn");
   assert.equal(result.gameStatus, "active");
   assert.equal(result.nextTurn, PLAYER2_ID);
-  assert.equal(result.combat.artilleryTriggered, true);
-  assert.equal(result.combat.unitTriggered, "artillery");
+  assert.equal(result.argumentRecord.unitTriggered, "artillery");
 });
 
 test("resolveTurn advances the round when player2 finishes its turn", async () => {
   const ctx = context({
+    game: baseGame({ currentTurn: PLAYER2_ID }),
     position: "contra",
-    game: {
-      id: GAME_ID,
-      topic: "Topik uji",
-      mode: "pvai",
-      status: "active",
-      player1Id: PLAYER1_ID,
-      player2Id: PLAYER2_ID,
-      player1KingdomName: "Kerajaan Pemain",
-      player2KingdomName: "Kerajaan AI",
-      player1KingdomColor: "#e74c3c",
-      player2KingdomColor: "#3498db",
-      currentTurn: PLAYER2_ID,
-      roundNumber: 1,
-      maxRounds: 10,
-      createdAt: new Date(),
-    },
     myKingdom: {
       id: "k2",
       gameId: GAME_ID,
@@ -139,23 +145,8 @@ test("resolveTurn advances the round when player2 finishes its turn", async () =
 
 test("resolveTurn finishes the game when the round exceeds maxRounds", async () => {
   const ctx = context({
+    game: baseGame({ currentTurn: PLAYER2_ID, roundNumber: 10, maxRounds: 10 }),
     position: "contra",
-    game: {
-      id: GAME_ID,
-      topic: "Topik uji",
-      mode: "pvai",
-      status: "active",
-      player1Id: PLAYER1_ID,
-      player2Id: PLAYER2_ID,
-      player1KingdomName: "Kerajaan Pemain",
-      player2KingdomName: "Kerajaan AI",
-      player1KingdomColor: "#e74c3c",
-      player2KingdomColor: "#3498db",
-      currentTurn: PLAYER2_ID,
-      roundNumber: 10,
-      maxRounds: 10,
-      createdAt: new Date(),
-    },
     myKingdom: {
       id: "k2",
       gameId: GAME_ID,
@@ -220,8 +211,31 @@ test("resolveTurn applies artillery cooldown after triggering", async () => {
     judgeResult: judgeResult({ faktual: 9 }),
   });
 
-  assert.equal(result.combat.artilleryTriggered, true);
-  assert.equal(result.combat.artilleryPower, 135);
+  assert.equal(result.argumentRecord.unitTriggered, "artillery");
   assert.equal(result.newArtilleryCooldown, 3);
-  assert.equal(result.combat.unitTriggered, "artillery");
+});
+
+test("resolveTurn records the argument with content, scores, and unitTriggered", async () => {
+  const ctx = context();
+  const result = resolveTurnResult({
+    ctx,
+    playerId: PLAYER1_ID,
+    argument: "Argumen pendek untuk uji catatan.",
+    judgeResult: judgeResult({ logika: 7, faktual: 6, relevansi: 8, retorika: 9, explicitly_counters_previous: false, reasoning: "Cukup.", flagged_fallacy: null }),
+  });
+
+  const rec = result.argumentRecord;
+  assert.equal(rec.gameId, GAME_ID);
+  assert.equal(rec.playerId, PLAYER1_ID);
+  assert.equal(rec.roundNumber, 1);
+  assert.equal(rec.content, "Argumen pendek untuk uji catatan.");
+  assert.equal(rec.scoreLogika, 7);
+  assert.equal(rec.scoreFactual, 6);
+  assert.equal(rec.scoreRelevansi, 8);
+  assert.equal(rec.scoreRetorika, 9);
+  assert.equal(rec.explicitlyCountersPrevious, false);
+  assert.equal(rec.reasoning, "Cukup.");
+  assert.equal(rec.flaggedFallacy, null);
+  assert.equal(rec.unitTriggered, "cavalry");
+  assert.equal(rec.damageDealt, 10);
 });
