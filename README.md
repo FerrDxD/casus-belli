@@ -23,7 +23,7 @@
 
 **Casus Belli** is a pioneering state-of-the-art **AI-adjudicated turn-based strategy video game** where players engage in intellectual warfare. Rather than commanding troops through numerical click-rates or arbitrary RNG, players formulate structured arguments, philosophical theses, and empirical rebuttals on complex socio-political, technological, and ethical topics.
 
-An advanced Google Gemini AI Neural Judge evaluates every decree in real-time across three distinct dimensions—**Logika (Logical Consistency)**, **Retorika (Rhetorical Persuasion)**, and **Fakta (Empirical Accuracy)**—translating intellectual superiority directly into battlefield dominance, artillery bombardments, and territorial conquest.
+An advanced multi-provider AI Neural Judge evaluates every decree in real-time across three distinct dimensions—**Logika (Logical Consistency)**, **Retorika (Rhetorical Persuasion)**, and **Fakta (Empirical Accuracy)**—translating intellectual superiority directly into battlefield dominance, artillery bombardments, and territorial conquest.
 
 ---
 
@@ -135,7 +135,14 @@ cd frontend
 npm install
 npm run dev
 ```
+Copy `frontend/.env.example` to `frontend/.env` if you need to override the backend URL (`VITE_API_URL`).
 *Access the royal war room at `http://localhost:5173`.*
+
+### 4. Run Tests & Build
+```bash
+cd backend && npm test
+cd backend && npm run build
+```
 
 ---
 
@@ -187,7 +194,7 @@ AI_JUDGE_MODEL="upstage/solar-mini-4-5-free"
 | `POST` | `/api/games` | `{ topic, player1KingdomName, player2KingdomName, ... }` | Initializes a new battle match & kingdom states. |
 | `GET` | `/api/games/:id` | `params: { id: string }` | Returns full game state, territory %, and history. |
 | `POST` | `/api/judge` | `{ topic, argument, history }` | Invokes the configured AI provider to score Logic, Rhetoric, Facts. |
-| `POST` | `/api/resolve-turn` | `{ gameId, playerId, argument? }` | Executes complete turn cycle, computes combat damage. Without `argument`, the AI player writes and judges its turn (one call, or two calls when a separate judge model is configured). With `AI_JUDGE_*`, both players' arguments are scored by that judge model; without it, self-judge scores are lowered by 0.9 points. |
+| `POST` | `/api/resolve-turn` | `{ gameId, playerId, argument? }` | Executes the turn cycle and persists the result. With `argument`, the submitted argument is judged. Without `argument`, only the AI player (player 2 in pvai mode) may skip it: the turn is produced by one AI call that writes the argument and its scores (self-judge, calibrated by −0.9) when no separate judge is configured; with a separate judge (`AI_JUDGE_*`), it uses two calls (argument generation, then judging). Empty AI responses are retried up to 3 times. With `AI_JUDGE_*`, both players' arguments are scored by that judge model; without it, self-judge scores are lowered by 0.9 points. |
 | `GET` | `/health` | *None* | Service health probe & uptime diagnostic. |
 
 ---

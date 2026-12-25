@@ -28,7 +28,7 @@ To set up your local workspace for development:
    ```
 
 3. **Configure Environment Variables**:
-   Copy the example environment file in `backend/` and provide your development database and AI keys:
+   Copy the example environment files in `backend/` and `frontend/` and provide your development database and AI keys:
    ```bash
    cd ../backend
    cp .env.example .env
@@ -49,44 +49,23 @@ To set up your local workspace for development:
 
 ## 🌿 Branching Strategy & Workflow
 
-We utilize a structured Git branching model to maintain production stability:
+We use a simple Git branching model:
 
-* `main`: The stable production branch. Direct commits are strictly prohibited.
-* `develop`: The primary integration branch for active development.
-* **Feature Branches**: Branch off from `develop` using the naming convention `feat/short-description` (e.g., `feat/speech-to-text-ui`, `feat/multiplayer-websocket`).
-* **Bugfix Branches**: Branch off from `develop` using `fix/short-description` (e.g., `fix/gemini-timeout-error`).
-* **Documentation Branches**: Branch off from `develop` using `docs/short-description`.
+* `main`: The current branch.
+* **Feature Branches**: Branch off from `main` using the naming convention `feat/short-description` (e.g., `feat/speech-to-text-ui`, `feat/multiplayer-websocket`).
+* **Bugfix Branches**: Branch off from `main` using `fix/short-description` (e.g., `fix/gemini-timeout-error`).
+* **Documentation Branches**: Branch off from `main` using `docs/short-description`.
 
 ---
 
-## 💬 Conventional Commits Specification
+## 💬 Commit Message Convention
 
-All commit messages must adhere strictly to the [Conventional Commits](https://www.conventionalcommits.org/) standard. This ensures automated changelog generation and clean Git history.
-
-### Format:
-```
-<type>(<scope>): <short summary in imperative mood>
-
-[optional body providing detailed context and rationale]
-
-[optional footer referencing issue numbers or breaking changes]
-```
-
-### Allowed Types:
-* `feat`: A new feature or gameplay mechanic.
-* `fix`: A bug fix or error resolution.
-* `docs`: Documentation updates (README, API docs, comments).
-* `style`: Code formatting, missing semicolons, CSS tweaks (no logic changes).
-* `refactor`: Code restructuring without modifying external behavior.
-* `perf`: Performance optimizations (bundle size reduction, database indexing).
-* `test`: Adding or modifying automated test suites.
-* `chore`: Maintenance tasks, dependency bumps, configuration updates.
+Commit messages are short imperative summaries, with no prefix and no trailer.
 
 ### Examples:
 ```
-feat(frontend): implement Web Speech API microphone recording button
-fix(api): resolve Drizzle ORM connection pool exhaustion under load
-style(ui): adjust royal medieval color palette tokens in app.css
+Add .env.example for backend and frontend
+Align baseKingdom test helper types with KingdomRow
 ```
 
 ---
@@ -95,12 +74,13 @@ style(ui): adjust royal medieval color palette tokens in app.css
 
 Before submitting a Pull Request, ensure your code complies with our rigorous quality checks:
 
-1. **TypeScript Strictness**:
+1. **TypeScript Strictness & Tests**:
    Both frontend and backend operate under strict TypeScript rules. Ensure zero compilation errors:
    ```bash
    cd frontend && npm run build
    cd ../backend && npm run build
    ```
+   Run the backend tests with `cd backend && npm test`.
 2. **Svelte 5 Runes**:
    When writing Svelte components, adhere to Svelte 5 modern syntax (`$state`, `$derived`, `$effect`, `$props`, `$bindable`). Do not introduce legacy Svelte 3/4 `export let` or Svelte store boilerplate unless necessary.
 3. **No Console Spam**:
