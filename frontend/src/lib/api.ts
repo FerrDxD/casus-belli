@@ -1,13 +1,50 @@
-const BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+export const BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data as T;
+const DEFAULT_TIMEOUT_MS = 15_000;
+// A turn can include an AI call (backend timeout 60s), so allow extra room.
+const TURN_TIMEOUT_MS = 75_000;
+
+async function request<T>(
+  path: string,
+  options?: RequestInit,
+  timeoutMs = DEFAULT_TIMEOUT_MS
+): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const hasBody = options?.body !== undefined;
+
+  try {
+    const res = await fetch(`${BASE}${path}`, {
+      ...options,
+      // Only declare a JSON body when there is one. A Content-Type on GET
+      // triggers an unnecessary CORS preflight on cross-origin deployments.
+      headers: {
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+        ...(options?.headers ?? {}),
+      },
+      signal: controller.signal,
+    });
+
+    const text = await res.text();
+    let data: { error?: string } | null = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      // Non-JSON error page (proxy/CDN); fall through to status error.
+    }
+
+    if (!res.ok) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+    return data as T;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Permintaan terlalu lama. Coba lagi.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export interface CreateGamePayload {
@@ -95,8 +132,12 @@ export const api = {
 
   // No argument = AI turn: the backend writes and judges it in one call.
   resolveTurn: (payload: { gameId: string; playerId: string; argument?: string }) =>
-    request<ResolveTurnResponse & { argument?: string }>('/api/resolve-turn', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    request<ResolveTurnResponse & { argument?: string }>(
+      '/api/resolve-turn',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      TURN_TIMEOUT_MS
+    ),
 };
