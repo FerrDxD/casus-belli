@@ -8,6 +8,8 @@ import {
   timestamp,
   pgEnum,
   jsonb,
+  index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 // Enums
@@ -42,40 +44,57 @@ export const games = pgTable("games", {
 });
 
 // Kingdom state table (1 row per player per game)
-export const kingdomState = pgTable("kingdom_state", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  gameId: uuid("game_id")
-    .notNull()
-    .references(() => games.id),
-  playerId: uuid("player_id").notNull(),
-  hp: integer("hp").notNull().default(100),
-  territoryPercent: real("territory_percent").notNull().default(50),
-  artilleryCooldown: integer("artillery_cooldown").notNull().default(0),
-  unitsOnField: jsonb("units_on_field").notNull().default([]),
-});
+export const kingdomState = pgTable(
+  "kingdom_state",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    gameId: uuid("game_id")
+      .notNull()
+      .references(() => games.id),
+    playerId: uuid("player_id").notNull(),
+    hp: integer("hp").notNull().default(100),
+    territoryPercent: real("territory_percent").notNull().default(50),
+    artilleryCooldown: integer("artillery_cooldown").notNull().default(0),
+    unitsOnField: jsonb("units_on_field").notNull().default([]),
+  },
+  (table: any) => [
+    index("kingdom_state_game_id_idx").on(table.gameId),
+    uniqueIndex("kingdom_state_game_player_uidx").on(
+      table.gameId,
+      table.playerId
+    ),
+  ]
+);
 
 // Arguments history table
-export const argumentsTable = pgTable("arguments", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  gameId: uuid("game_id")
-    .notNull()
-    .references(() => games.id),
-  playerId: uuid("player_id").notNull(),
-  roundNumber: integer("round_number").notNull(),
-  content: text("content").notNull(),
-  scoreLogika: real("score_logika").notNull(),
-  scoreFactual: real("score_faktual").notNull(),
-  scoreRelevansi: real("score_relevansi").notNull(),
-  scoreRetorika: real("score_retorika").notNull(),
-  explicitlyCountersPrevious: boolean("explicitly_counters_previous")
-    .notNull()
-    .default(false),
-  reasoning: text("reasoning").notNull(),
-  flaggedFallacy: text("flagged_fallacy"),
-  unitTriggered: unitTypeEnum("unit_triggered").notNull(),
-  damageDealt: integer("damage_dealt").notNull(),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+export const argumentsTable = pgTable(
+  "arguments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    gameId: uuid("game_id")
+      .notNull()
+      .references(() => games.id),
+    playerId: uuid("player_id").notNull(),
+    roundNumber: integer("round_number").notNull(),
+    content: text("content").notNull(),
+    scoreLogika: real("score_logika").notNull(),
+    // The live table was created with "score_faktual"; keep Drizzle aligned.
+    scoreFactual: real("score_faktual").notNull(),
+    scoreRelevansi: real("score_relevansi").notNull(),
+    scoreRetorika: real("score_retorika").notNull(),
+    explicitlyCountersPrevious: boolean("explicitly_counters_previous")
+      .notNull()
+      .default(false),
+    reasoning: text("reasoning").notNull(),
+    flaggedFallacy: text("flagged_fallacy"),
+    unitTriggered: unitTypeEnum("unit_triggered").notNull(),
+    damageDealt: integer("damage_dealt").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table: any) => [
+    index("arguments_game_created_at_idx").on(table.gameId, table.createdAt),
+  ]
+);
 
 export type Game = typeof games.$inferSelect;
 export type KingdomState = typeof kingdomState.$inferSelect;
