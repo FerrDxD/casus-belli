@@ -1,5 +1,9 @@
 export const BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
+// GET requests with the same path share one in-flight promise. Mutations
+// (createGame, resolveTurn) are intentionally never deduplicated.
+const inFlightGets = new Map<string, Promise<unknown>>();
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 // A turn can include an AI call (backend timeout 60s), so allow extra room.
 const TURN_TIMEOUT_MS = 75_000;
@@ -9,42 +13,60 @@ async function request<T>(
   options?: RequestInit,
   timeoutMs = DEFAULT_TIMEOUT_MS
 ): Promise<T> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  const hasBody = options?.body !== undefined;
+  const method = (options?.method ?? 'GET').toUpperCase();
 
-  try {
-    const res = await fetch(`${BASE}${path}`, {
-      ...options,
-      // Only declare a JSON body when there is one. A Content-Type on GET
-      // triggers an unnecessary CORS preflight on cross-origin deployments.
-      headers: {
-        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
-        ...(options?.headers ?? {}),
-      },
-      signal: controller.signal,
-    });
-
-    const text = await res.text();
-    let data: { error?: string } | null = null;
-    try {
-      data = text ? JSON.parse(text) : null;
-    } catch {
-      // Non-JSON error page (proxy/CDN); fall through to status error.
-    }
-
-    if (!res.ok) {
-      throw new Error(data?.error || `HTTP ${res.status}`);
-    }
-    return data as T;
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('Permintaan terlalu lama. Coba lagi.');
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeout);
+  if (method === 'GET') {
+    const pending = inFlightGets.get(path);
+    if (pending) return pending as Promise<T>;
   }
+
+  const run = (async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const hasBody = options?.body !== undefined;
+
+    try {
+      const res = await fetch(`${BASE}${path}`, {
+        ...options,
+        // Only declare a JSON body when there is one. A Content-Type on GET
+        // triggers an unnecessary CORS preflight on cross-origin deployments.
+        headers: {
+          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+          ...(options?.headers ?? {}),
+        },
+        signal: controller.signal,
+      });
+
+      const text = await res.text();
+      let data: { error?: string } | null = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        // Non-JSON error page (proxy/CDN); fall through to status error.
+      }
+
+      if (!res.ok) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      return data as T;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new Error('Permintaan terlalu lama. Coba lagi.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeout);
+    }
+  })();
+
+  if (method === 'GET') {
+    inFlightGets.set(path, run);
+    run.finally(() => {
+      if (inFlightGets.get(path) === run) inFlightGets.delete(path);
+    }).catch(() => {});
+  }
+
+  return run;
 }
 
 export interface CreateGamePayload {
