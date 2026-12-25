@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { db } from "../db/client.js";
 import { games, kingdomState } from "../db/schema.js";
 import { eq } from "drizzle-orm";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID } from "node:crypto";
 
 const gamesRouter = new Hono();
 
@@ -23,10 +23,10 @@ gamesRouter.post("/", async (c) => {
       return c.json({ error: "topic and player1KingdomName are required" }, 400);
     }
 
-    const player1Id = uuidv4();
+    const player1Id = randomUUID();
     // Always generate a real UUID — even for AI player in pvai mode.
     // Never use the string "ai" because player_id is a UUID column.
-    const player2Id = uuidv4();
+    const player2Id = randomUUID();
 
     const [game] = await db
       .insert(games)
@@ -78,19 +78,18 @@ gamesRouter.post("/", async (c) => {
 gamesRouter.get("/:id", async (c) => {
   try {
     const gameId = c.req.param("id");
-    const [game] = await db
-      .select()
-      .from(games)
-      .where(eq(games.id, gameId));
+    // Fetch both rows in parallel: they only depend on gameId, not each other.
+    const [[game], kingdoms] = await Promise.all([
+      db.select().from(games).where(eq(games.id, gameId)),
+      db
+        .select()
+        .from(kingdomState)
+        .where(eq(kingdomState.gameId, gameId)),
+    ]);
 
     if (!game) {
       return c.json({ error: "Game not found" }, 404);
     }
-
-    const kingdoms = await db
-      .select()
-      .from(kingdomState)
-      .where(eq(kingdomState.gameId, gameId));
 
     return c.json({ game, kingdoms });
   } catch (err) {
