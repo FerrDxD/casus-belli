@@ -56,12 +56,12 @@ function validReply() {
 
 test("retry succeeds after the provider sends empty answers", async () => {
   let calls = 0;
-  globalThis.fetch = async () => {
+  globalThis.fetch = (async () => {
     calls++;
     // Attempt 1: combined call and two-call fallback both empty.
     // Attempt 2: combined call succeeds.
     return calls <= 2 ? emptyReply() : validReply();
-  };
+  }) as unknown as typeof fetch;
 
   const result = await resolveOpponentTurnWithRetry(input);
 
@@ -71,10 +71,10 @@ test("retry succeeds after the provider sends empty answers", async () => {
 
 test("retry gives up after three attempts and throws EmptyAIResponseError", async () => {
   let calls = 0;
-  globalThis.fetch = async () => {
+  globalThis.fetch = (async () => {
     calls++;
     return emptyReply();
-  };
+  }) as unknown as typeof fetch;
 
   await assert.rejects(
     () => resolveOpponentTurnWithRetry(input),
