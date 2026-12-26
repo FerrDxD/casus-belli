@@ -41,10 +41,52 @@ app.use("/api/*", async (c, next) => {
 
 // Real User Monitoring sink. The frontend sends LCP / CLS / INP here with
 // sendBeacon on page hide; Vercel runtime logs retain the structured entries.
+interface RumPayload {
+  lcp?: number;
+  cls?: number;
+  inp?: number;
+  ttfb?: number;
+  path?: string;
+  connection?: string;
+  viewport?: string;
+  ts?: string;
+}
+
+const RUM_ALLOWED_KEYS: (keyof RumPayload)[] = [
+  "lcp", "cls", "inp", "ttfb", "path", "connection", "viewport", "ts",
+];
+const RUM_MAX_PAYLOAD_BYTES = 1024;
+
 app.post("/api/vitals", async (c) => {
   try {
-    const payload = JSON.parse(await c.req.text());
-    console.log(JSON.stringify({ type: "rum", ...payload }));
+    const raw = await c.req.text();
+    if (raw.length > RUM_MAX_PAYLOAD_BYTES) {
+      return c.body(null, 204);
+    }
+    const rawPayload = JSON.parse(raw);
+    if (typeof rawPayload !== "object" || rawPayload === null) {
+      return c.body(null, 204);
+    }
+    // Filter to only allowed keys; remove any unexpected fields.
+    const rawObj = rawPayload as Record<string, string | number>;
+    const filtered: Record<string, string | number> = {};
+    for (const key of RUM_ALLOWED_KEYS) {
+      if (key in rawObj) {
+        const val = rawObj[key];
+        const expectedType = RUM_ALLOWED_KEYS.includes(key) ? key : null;
+        // Validate type matches expected
+        if (
+          expectedType &&
+          ((expectedType === "path" || expectedType === "connection" || expectedType === "viewport" || expectedType === "ts") &&
+            typeof val === "string" ||
+           (expectedType === "lcp" || expectedType === "cls" || expectedType === "inp" || expectedType === "ttfb") &&
+            typeof val === "number")
+        ) {
+          filtered[key] = val;
+        }
+      }
+    }
+    console.log(JSON.stringify({ type: "rum", ...filtered }));
   } catch {
     // Ignore malformed beacons; telemetry must never break the app.
   }
