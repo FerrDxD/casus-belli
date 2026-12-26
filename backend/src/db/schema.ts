@@ -26,6 +26,14 @@ export const unitTypeEnum = pgEnum("unit_type", [
 ]);
 
 // Games table
+// Note: maxRounds is validated at application level (games.ts:28-32) for 4-20 range.
+// For production, consider adding database CHECK constraints via migration:
+//   ALTER TABLE games ADD CONSTRAINT games_maxRounds_check
+//     CHECK (max_rounds BETWEEN 4 AND 20);
+//   ALTER TABLE games ADD CONSTRAINT games_topic_length_check
+//     CHECK (length(topic) <= 500);
+//
+// Migration file: backend/drizzle/20241226_add_game_constraints.ts
 export const games = pgTable("games", {
   id: uuid("id").primaryKey().defaultRandom(),
   topic: text("topic").notNull(),
