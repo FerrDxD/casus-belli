@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, Context } from "hono";
 import { cors } from "hono/cors";
 import { serve } from "@hono/node-server";
 import { env, describeAIConfig, getAIConfig } from "./config.js";
@@ -7,6 +7,38 @@ import { judgeRouter } from "./routes/judge.js";
 import { resolveTurnRouter } from "./routes/resolveTurn.js";
 
 const app = new Hono();
+
+// Simple in-memory rate limiter for AI-costly endpoints.
+// For Vercel serverless, consider migrating to Redis-backed or Cloudflare-based rate limiting.
+// This provides baseline protection against DoS and AI cost exhaustion.
+interface RateEntry { count: number; resetTime: number; }
+const rateLimiter = new Map<string, RateEntry | undefined>();
+
+function rateLimit(options: { windowSec: number; maxRequests: number }) {
+  return async (c: Context, next: () => Promise<void>) => {
+    const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim()
+      || c.req.header("cf-connecting-ip")
+      || "unknown";
+    
+    const key = `${ip}:${c.req.path}`;
+    const store = rateLimiter.get(key);
+    const now = Date.now();
+    const windowMs = options.windowSec * 1000;
+    
+    if (store && store.resetTime > now) {
+      if (store.count >= options.maxRequests) {
+        return c.json({ error: "Rate limit exceeded" }, 429);
+      }
+      rateLimiter.set(key, { count: store.count + 1, resetTime: store.resetTime });
+    } else {
+      rateLimiter.set(key, { count: 1, resetTime: now + windowMs });
+    }
+    
+    const currentCount = store?.count || 0;
+    c.header("X-RateLimit-Remaining", String(Math.max(0, options.maxRequests - currentCount)));
+    await next();
+  };
+}
 
 // CORS — allow frontend origin
 app.use(
@@ -104,6 +136,10 @@ app.get("/health", (c) => {
 });
 
 // API routes
+// Apply rate limiting to AI-costly endpoints to prevent abuse.
+// For Vercel serverless, consider migrating to Redis-backed rate limiting.
+app.use("/api/judge", rateLimit({ windowSec: 300, maxRequests: 10 }));
+app.use("/api/resolve-turn", rateLimit({ windowSec: 60, maxRequests: 10 }));
 app.route("/api/games", gamesRouter);
 app.route("/api/judge", judgeRouter);
 app.route("/api/resolve-turn", resolveTurnRouter);
