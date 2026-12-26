@@ -14,8 +14,8 @@ app.use(
   cors({
     origin: [env.FRONTEND_URL, "http://localhost:5173", "http://localhost:4173"],
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization"],
-    credentials: true,
+    allowHeaders: ["Content-Type"],
+    credentials: false,
     // Cache CORS preflights so POST turns do not pay an extra OPTIONS round-trip.
     maxAge: 86400,
   })
