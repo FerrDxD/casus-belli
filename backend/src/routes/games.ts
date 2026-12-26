@@ -87,9 +87,12 @@ gamesRouter.post("/", async (c) => {
 });
 
 // GET /api/games/:id — get full game state
+// Optional query param: playerId - verifies requester is player1 or player2 of the game
+// This is a defense-in-depth measure; full security requires proper authentication.
 gamesRouter.get("/:id", async (c) => {
   try {
     const gameId = c.req.param("id");
+    const requesterPlayerId = c.req.query("playerId") as string | undefined;
     // Fetch both rows in parallel: they only depend on gameId, not each other.
     const [[game], kingdoms] = await Promise.all([
       db.select().from(games).where(eq(games.id, gameId)),
@@ -101,6 +104,16 @@ gamesRouter.get("/:id", async (c) => {
 
     if (!game) {
       return c.json({ error: "Game not found" }, 404);
+    }
+
+    // Defense-in-depth: verify ownership if playerId is provided.
+    // Without proper authentication, this checks that the requester
+    // is one of the two players of this game.
+    if (requesterPlayerId) {
+      const isOwner = requesterPlayerId === game.player1Id || requesterPlayerId === game.player2Id;
+      if (!isOwner) {
+        return c.json({ error: "Forbidden: not a participant of this game" }, 403);
+      }
     }
 
     return c.json({ game, kingdoms });
