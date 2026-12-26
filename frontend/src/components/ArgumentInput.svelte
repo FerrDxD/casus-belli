@@ -37,59 +37,73 @@
   );
  
   // ── Speech to Text (Web Speech API) ──
+  // The desk is mounted fresh on every one of the player's turns, so speech
+  // support is detected once per mount and the recognition instance lives for
+  // exactly as long as this desk does.
+  const SpeechRecognitionCtor =
+    typeof window !== 'undefined'
+      ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+      : null;
+
   let isListening = $state(false);
-  let speechSupported = $state(false);
+  let speechSupported = $state(!!SpeechRecognitionCtor);
   let recognition: any = null;
   let interimText = $state('');
-  let lastSpeechRound = $state(0); // Round when the current recognition was created
 
   $effect(() => {
-    if (typeof window === 'undefined') return;
+    if (!SpeechRecognitionCtor) return;
 
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
+    let rec: any;
+    try {
+      rec = new SpeechRecognitionCtor();
+    } catch (e) {
+      console.error('Speech recognition unavailable:', e);
+      speechSupported = false;
+      return;
+    }
 
-    const roundNumber = (window as any).gs?.game?.roundNumber ?? 0;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'id-ID';
 
-    // (Re)create the recognition instance when none exists or the round
-    // changed since the last creation.
-    if (!recognition || lastSpeechRound !== roundNumber) {
-      // Stop any previous session and start fresh for the new round.
+    rec.onresult = (event: any) => {
+      let currentInterim = '';
+      for (let i = event.resultIndex; i < event.results.length; ++i) {
+        if (event.results[i].isFinal) {
+          const finalTxt = event.results[i][0].transcript.trim();
+          argument = (argument.trim() ? argument.trim() + ' ' : '') + finalTxt + '. ';
+          interimText = '';
+        } else {
+          currentInterim += event.results[i][0].transcript;
+        }
+      }
+      interimText = currentInterim;
+    };
+
+    rec.onerror = (e: any) => {
+      console.error('Speech recognition error:', e);
       isListening = false;
       interimText = '';
-      lastSpeechRound = roundNumber;
+    };
 
-      speechSupported = true;
-      recognition = new SpeechRecognition();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = 'id-ID';
+    rec.onend = () => {
+      isListening = false;
+      interimText = '';
+    };
 
-      recognition.onresult = (event: any) => {
-        let currentInterim = '';
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          if (event.results[i].isFinal) {
-            const finalTxt = event.results[i][0].transcript.trim();
-            argument = (argument.trim() ? argument.trim() + ' ' : '') + finalTxt + '. ';
-            interimText = '';
-          } else {
-            currentInterim += event.results[i][0].transcript;
-          }
-        }
-        interimText = currentInterim;
-      };
+    recognition = rec;
 
-      recognition.onerror = (e: any) => {
-        console.error('Speech recognition error:', e);
-        isListening = false;
-        interimText = '';
-      };
-
-      recognition.onend = () => {
-        isListening = false;
-        interimText = '';
-      };
-    }
+    return () => {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.abort?.();
+      } catch {
+        // Already stopped.
+      }
+      if (recognition === rec) recognition = null;
+    };
   });
 
   function toggleSpeech() {
