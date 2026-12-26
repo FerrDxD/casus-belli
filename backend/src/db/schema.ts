@@ -107,3 +107,23 @@ export const argumentsTable = pgTable(
 export type Game = typeof games.$inferSelect;
 export type KingdomState = typeof kingdomState.$inferSelect;
 export type Argument = typeof argumentsTable.$inferSelect;
+
+// Users table - untuk akun yang sudah terdaftar
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  kingdomName: text("kingdom_name").notNull(),
+  kingdomColor: text("kingdom_color").notNull().default("#e74c3c"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+// Guest sessions - untuk progres tanpa login
+// Dihubungkan ke user_id setelah login (upgrade flow)
+export const guestSessions = pgTable("guest_sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sessionId: text("session_id").notNull().unique(), // cookie/session ID
+  userId: uuid("user_id").references(() => users.id), // NULL untuk guest, diisi setelah upgrade
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  lastActivity: timestamp("last_activity").notNull().defaultNow(),
+});
