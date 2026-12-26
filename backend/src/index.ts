@@ -143,13 +143,14 @@ app.get("/health", (c) => {
 app.use("/api/judge", rateLimit({ windowSec: 300, maxRequests: 10 }));
 app.use("/api/resolve-turn", rateLimit({ windowSec: 60, maxRequests: 10 }));
 
-// Auth routes - no authentication required
+// Auth routes - no authentication required (but tracks guest sessions)
 app.route("/api/auth", authRouter);
 
-// Protected API routes - require Bearer token
-app.use("/api/games/:id", requireAuth());
-app.use("/api/judge", requireAuth());
-app.use("/api/resolve-turn", requireAuth());
+// Protected API routes - require Bearer token OR valid guest session
+// Guest mode: users can play but progress won't persist
+app.use("/api/games/:id", requireAuth({ guestAllowed: true }));
+app.use("/api/judge", requireAuth({ guestAllowed: true }));
+app.use("/api/resolve-turn", requireAuth({ guestAllowed: true }));
 
 app.route("/api/games", gamesRouter);
 app.route("/api/judge", judgeRouter);
