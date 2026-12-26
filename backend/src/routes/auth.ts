@@ -1,18 +1,13 @@
 /**
- * Simple authentication endpoints for Casus Belli
- *
- * SETUP:
- * 1. Add to backend/.env:
- *    JWT_SECRET=your-long-random-secret-key-here-change-in-production
- *
- * USAGE:
- * - POST /api/auth/register: Create account
- * - POST /api/auth/login: Get token
- * - Use token: Authorization: Bearer <token>
+ * Authentication endpoints with Guest → Login upgrade flow
  */
 
 import { Hono } from "hono";
 import { generateToken, verifyToken } from "../middleware/auth.js";
+import { db } from "../db/client.js";
+import { users, guestSessions } from "../db/schema.js";
+import { eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 
 const authRouter = new Hono();
 
@@ -20,32 +15,87 @@ const authRouter = new Hono();
 // For now, we just need to track user IDs
 const userStore = new Map<string, string>(); // email -> userId
 
-// POST /api/auth/register - Register a new account
+/**
+ * Middleware: Buat guest session jika belum ada
+ */
+authRouter.use("/*", async (c, next) => {
+  const sessionId = c.req.header("X-Guest-Session") || 
+    c.req.header("Cookie")?.match(/guest_session=([^;]+)/)?.[1] ||
+    crypto.randomUUID();
+  
+  // Cek di database
+  const existing = await db.select().from(guestSessions).where(eq(guestSessions.sessionId, sessionId)).limit(1);
+  
+  if (existing[0]) {
+    if (existing[0].userId) {
+      // Sudah di-upgrade ke user, set session
+      const user = await db.select().from(users).where(eq(users.id, existing[0].userId)).limit(1);
+      if (user[0]) {
+        c.set("session", { userId: user[0].id, playerId: user[0].id });
+      }
+    } else {
+      // Masih guest
+      c.set("isGuest", true);
+      c.set("guestSessionId", sessionId);
+    }
+  } else {
+    // Buat guest session baru
+    await db.insert(guestSessions).values({ 
+      sessionId,
+      userId: null 
+    });
+    c.set("isGuest", true);
+    c.set("guestSessionId", sessionId);
+  }
+  
+  await next();
+});
+
+// POST /api/auth/register - Register akun baru
 authRouter.post("/register", async (c) => {
   try {
-    const body = await c.req.json<{ email: string; displayName?: string }>();
+    const body = await c.req.json<{
+      email: string;
+      displayName: string;
+      kingdomName?: string;
+      password?: string;
+      upgradeFromGuest?: string; // guest_session_id
+    }>();
     
-    if (!body.email) {
-      return c.json({ error: "Email is required" }, 400);
+    if (!body.email || !body.displayName) {
+      return c.json({ error: "Email dan nama panggilan wajib" }, 400);
     }
     
     // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(body.email)) {
-      return c.json({ error: "Invalid email format" }, 400);
+      return c.json({ error: "Format email tidak valid" }, 400);
     }
     
-    // Check if already exists
-    if (userStore.has(body.email)) {
-      // Return existing user - idempotent
-      const userId = userStore.get(body.email)!;
-      const token = generateToken({ userId, playerId: userId }); // temporary
-      return c.json({ token, user: { email: body.email, displayName: body.displayName || "Player" } });
+    // Cek apakah sudah ada
+    const existing = await db.select().from(users).where(eq(users.email, body.email)).limit(1);
+    
+    let userId: string;
+    
+    if (existing[0]) {
+      // User sudah ada - login langsung
+      userId = existing[0].id;
+    } else {
+      // Buat user baru
+      const [newUser] = await db.insert(users).values({
+        email: body.email,
+        displayName: body.displayName,
+        kingdomName: body.kingdomName || "Kerajaan " + body.displayName,
+      }).returning();
+      userId = newUser.id;
     }
     
-    // Create new user
-    const userId = crypto.randomUUID();
-    userStore.set(body.email, userId);
+    // Jika ada guest session yang ingin di-upgrade, hubungkan ke user
+    if (body.upgradeFromGuest) {
+      await db.update(guestSessions)
+        .set({ userId, lastActivity: new Date() })
+        .where(eq(guestSessions.sessionId, body.upgradeFromGuest));
+    }
     
     // Generate token
     const token = generateToken({ userId, playerId: userId });
@@ -53,51 +103,58 @@ authRouter.post("/register", async (c) => {
     return c.json({ 
       token, 
       user: { 
-        id: userId, 
+        id: userId,
         email: body.email, 
-        displayName: body.displayName || "Player" 
+        displayName: body.displayName,
+        kingdomName: body.kingdomName || "Kerajaan " + body.displayName
       } 
     });
   } catch (error) {
     console.error("Register error:", error);
-    return c.json({ error: "Registration failed" }, 500);
+    return c.json({ error: "Pendaftaran gagal" }, 500);
   }
 });
 
-// POST /api/auth/login - Login and get token
-authRouter.post("/login", async (c) => {
-  try {
-    const body = await c.req.json<{ email: string }>();
+// GET /api/auth/status - Cek status login/guest
+authRouter.get("/status", async (c) => {
+  const authHeader = c.req.header("Authorization");
+  const BEARER_PREFIX = "Bearer ";
+  
+  if (authHeader && authHeader.startsWith(BEARER_PREFIX)) {
+    const token = authHeader.substring(BEARER_PREFIX.length);
+    const session = verifyToken(token);
     
-    if (!body.email) {
-      return c.json({ error: "Email is required" }, 400);
+    if (session) {
+      return c.json({ 
+        authenticated: true, 
+        type: "user",
+        userId: session.userId 
+      });
     }
-    
-    const userId = userStore.get(body.email);
-    
-    if (!userId) {
-      return c.json({ error: "User not found. Please register first." }, 404);
-    }
-    
-    // Generate token
-    const token = generateToken({ userId, playerId: userId });
-    
-    return c.json({ token });
-  } catch (error) {
-    console.error("Login error:", error);
-    return c.json({ error: "Login failed" }, 500);
   }
+  
+  const guestSessionId = c.req.header("X-Guest-Session");
+  if (guestSessionId) {
+    return c.json({ 
+      authenticated: false,
+      type: c.get("isGuest") ? "guest" : "none",
+      guestSessionId: c.get("guestSessionId")
+    });
+  }
+  
+  return c.json({ authenticated: false, type: "none" });
 });
 
 // GET /api/auth/validate - Validate current token
 authRouter.get("/validate", (c) => {
   const authHeader = c.req.header("Authorization");
+  const BEARER_PREFIX = "Bearer ";
   
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+  if (!authHeader || !authHeader.startsWith(BEARER_PREFIX)) {
     return c.json({ valid: false, error: "No token provided" });
   }
   
-  const token = authHeader.substring("Bearer ".length);
+  const token = authHeader.substring(BEARER_PREFIX.length);
   const session = verifyToken(token);
   
   if (!session) {
@@ -108,24 +165,26 @@ authRouter.get("/validate", (c) => {
 });
 
 // GET /api/auth/me - Get current user info
-authRouter.get("/me", (c) => {
-  const authHeader = c.req.header("Authorization");
+authRouter.get("/me", async (c) => {
+  const session = c.session as { userId: string } | undefined;
   
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+  if (!session) {
     return c.json({ error: "Not authenticated" }, 401);
   }
   
-  const token = authHeader.substring("Bearer ".length);
-  const session = verifyToken(token);
+  const user = await db.select().from(users).where(eq(users.id, session.userId)).limit(1);
   
-  if (!session) {
-    return c.json({ error: "Invalid or expired token" }, 401);
+  if (!user[0]) {
+    return c.json({ error: "User not found" }, 404);
   }
   
   return c.json({ 
     user: { 
-      id: session.userId, 
-      playerId: session.playerId 
+      id: user[0].id, 
+      email: user[0].email,
+      displayName: user[0].displayName,
+      kingdomName: user[0].kingdomName,
+      kingdomColor: user[0].kingdomColor
     } 
   });
 });

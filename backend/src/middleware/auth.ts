@@ -1,13 +1,5 @@
 /**
- * Simple JWT-based authentication middleware for Casus Belli
- *
- * SETUP:
- * 1. Add to backend/.env:
- *    JWT_SECRET=your-long-random-secret-key-here-change-in-production
- *
- * USAGE:
- * - Frontend sends: Authorization: Bearer <jwt-token>
- * - Token contains: { userId, playerId, exp }
+ * JWT authentication middleware with Guest session support
  */
 
 import { Context, Next } from "hono";
@@ -52,7 +44,10 @@ export function verifyToken(token: string): PlayerSession | null {
 }
 
 // Middleware to protect routes
-export function requireAuth() {
+// Options: guestAllowed - izin akses sebagai guest
+export function requireAuth(options: { guestAllowed?: boolean } = {}) {
+  const { guestAllowed = true } = options;
+  
   return async (c: Context, next: Next) => {
     // Skip auth if JWT_SECRET not configured (development/test)
     if (!JWT_SECRET) {
@@ -63,26 +58,50 @@ export function requireAuth() {
     const authHeader = c.req.header("Authorization");
     
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return c.json({ error: "Authentication required. Provide Bearer token." }, 401);
+      if (guestAllowed && c.get("isGuest")) {
+        // Guest allowed - lanjutkan akses sebagai guest
+        await next();
+        return;
+      }
+      
+      // Not authenticated - return guest mode info
+      return c.json({ 
+        requiresAuth: true, 
+        guestAllowed,
+        message: "Login untuk akses penuh (PvP, simpan progress)" 
+      }, 401);
     }
     
-    const token = authHeader.substring("Bearer ".length);
+    // Extract token - remove "Bearer " prefix
+    const BEARER_PREFIX = "Bearer ";
+    const token = authHeader.substring(BEARER_PREFIX.length);
     const session = verifyToken(token);
     
     if (!session) {
-      return c.json({ error: "Invalid or expired token" }, 401);
+      if (guestAllowed && c.get("isGuest")) {
+        await next();
+        return;
+      }
+      return c.json({ 
+        requiresAuth: true, 
+        guestAllowed,
+        message: "Sesi tidak valid" 
+      }, 401);
     }
     
-    // Store session in a weak map
-    const sessionMap = c.get("__auth_session") as Map<symbol, PlayerSession> || new Map();
-    sessionMap.set(SESSION_KEY, session);
-    c.set("__auth_session", sessionMap);
+    // Store session in context
+    c.session = session;
+    c.set("isAuthenticated", true);
     await next();
   };
 }
 
 // Get session from context (helper for route handlers)
 export function getSession(c: Context): PlayerSession | null {
-  const sessionMap = c.get("__auth_session") as Map<symbol, PlayerSession> | undefined;
-  return sessionMap?.get(SESSION_KEY) || null;
+  return c.session || null;
+}
+
+// Check if current user is guest
+export function isGuest(c: Context): boolean {
+  return !!(c.get("isGuest") && !c.get("isAuthenticated"));
 }
