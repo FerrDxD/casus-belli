@@ -5,6 +5,8 @@ import { env, describeAIConfig, getAIConfig } from "./config.js";
 import { gamesRouter } from "./routes/games.js";
 import { judgeRouter } from "./routes/judge.js";
 import { resolveTurnRouter } from "./routes/resolveTurn.js";
+import { authRouter } from "./routes/auth.js";
+import { requireAuth } from "./middleware/auth.js";
 
 const app = new Hono();
 
@@ -140,6 +142,15 @@ app.get("/health", (c) => {
 // For Vercel serverless, consider migrating to Redis-backed rate limiting.
 app.use("/api/judge", rateLimit({ windowSec: 300, maxRequests: 10 }));
 app.use("/api/resolve-turn", rateLimit({ windowSec: 60, maxRequests: 10 }));
+
+// Auth routes - no authentication required
+app.route("/api/auth", authRouter);
+
+// Protected API routes - require Bearer token
+app.use("/api/games/:id", requireAuth());
+app.use("/api/judge", requireAuth());
+app.use("/api/resolve-turn", requireAuth());
+
 app.route("/api/games", gamesRouter);
 app.route("/api/judge", judgeRouter);
 app.route("/api/resolve-turn", resolveTurnRouter);
