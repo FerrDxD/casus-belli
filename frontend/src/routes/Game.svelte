@@ -13,7 +13,8 @@
   let aiThinking = $state(false);
   let error = $state('');
   // Optimistic entry shown in the chronicle while the judge is still scoring.
-  let pendingArgument = $state('');
+  // Works for both the player's submission and the AI's drafted argument.
+  let pendingTurn = $state<{ player: string; content: string; isAI: boolean } | null>(null);
 
   let showScoreReveal = $state(false);
   let revealJudge = $state<JudgeResult | null>(null);
@@ -82,7 +83,11 @@
     error = '';
     // Optimistic UI: lock the decree in and show it immediately while the AI
     // judge scores it. Restore the draft if the request fails.
-    pendingArgument = submitted;
+    pendingTurn = {
+      player: gs.game.player1KingdomName,
+      content: submitted,
+      isAI: false,
+    };
     argument = '';
 
     let res: ResolveTurnResponse | null = null;
@@ -122,7 +127,7 @@
       error = e instanceof Error ? e.message : 'Gagal mengirim dekret argumen';
       if (!argument) argument = submitted;
     } finally {
-      pendingArgument = '';
+      if (pendingTurn && !pendingTurn.isAI) pendingTurn = null;
       loading = false;
     }
 
@@ -141,13 +146,30 @@
   async function fetchAITurn(): Promise<AITurnResult> {
     if (!gs.game) throw new Error('Game belum dimulai');
 
-    // One backend call without an argument: the AI writes and judges its turn.
+    const gameId = gs.game.id;
+    const aiPlayerId = gs.game.player2Id!;
+
+    // Phase 1: the AI writes its argument. Show it in the chronicle right away
+    // while the judge (phase 2) scores it, mirroring the player's pending draft.
+    const draft = await api.generateAIDraft({ gameId, playerId: aiPlayerId });
+    const argument = draft.argument;
+
+    if (gs.game && gs.game.id === gameId) {
+      pendingTurn = {
+        player: gs.game.player2KingdomName,
+        content: argument,
+        isAI: true,
+      };
+    }
+
+    // Phase 2: judge the drafted argument and resolve combat.
     const res = await api.resolveTurn({
-      gameId: gs.game.id,
-      playerId: gs.game.player2Id!,
+      gameId,
+      playerId: aiPlayerId,
+      argument,
     });
 
-    return { argument: res.argument ?? '', res };
+    return { argument, res };
   }
 
   async function finishAITurn(aiTurnPromise: Promise<AITurnResult>) {
@@ -183,6 +205,7 @@
     } catch (e: unknown) {
       error = e instanceof Error ? e.message : 'AI gagal merespons strategi musuh';
     } finally {
+      if (pendingTurn?.isAI) pendingTurn = null;
       aiThinking = false;
     }
   }
@@ -339,13 +362,18 @@
         <hr class="gold-divider" style="margin: 0.5rem 0 1rem 0;" />
 
         <div class="chronicles-list">
-          {#if pendingArgument}
-            <div class="history-scroll player-scroll pending-scroll" aria-busy="true">
+          {#if pendingTurn}
+            <div
+              class="history-scroll {pendingTurn.isAI ? 'ai-scroll' : 'player-scroll'} pending-scroll"
+              aria-busy="true"
+            >
               <div class="scroll-top">
-                <span class="who-badge player">👑 {gs.game.player1KingdomName}</span>
+                <span class="who-badge {pendingTurn.isAI ? 'ai' : 'player'}">
+                  {pendingTurn.isAI ? '🤖' : '👑'} {pendingTurn.player}
+                </span>
                 <span class="pending-badge">⚖️ Menunggu penilaian hakim...</span>
               </div>
-              <p class="arg-text">"{pendingArgument}"</p>
+              <p class="arg-text">"{pendingTurn.content}"</p>
               <div class="pending-skeleton" aria-hidden="true">
                 <span></span>
                 <span></span>
@@ -354,7 +382,7 @@
             </div>
           {/if}
 
-          {#if gs.history.length === 0 && !pendingArgument}
+          {#if gs.history.length === 0 && !pendingTurn}
             <div class="empty-chronicle">
               <span class="empty-icon">🕊</span>
               <p class="empty-text">

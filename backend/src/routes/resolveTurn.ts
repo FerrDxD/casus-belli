@@ -4,6 +4,8 @@ import { games, kingdomState, argumentsTable } from "../db/schema.js";
 import { eq, and } from "drizzle-orm";
 import {
   judgeArgument,
+  judgeAIOpponentArgument,
+  generateOpponentArgumentWithRetry,
   resolveOpponentTurnWithRetry,
   EmptyAIResponseError,
   type JudgeResult,
@@ -273,6 +275,51 @@ export async function finalizeTurn(opts: {
   return result;
 }
 
+// POST /api/resolve-turn/ai-draft — phase 1 of the AI turn.
+// The AI writes its argument and returns it immediately so the client can show
+// it in the chronicle while the judge scores it (phase 2, POST /api/resolve-turn
+// with the drafted `argument`). Nothing is persisted here.
+resolveTurnRouter.post("/ai-draft", async (c) => {
+  try {
+    const body = await c.req.json<{ gameId: string; playerId: string }>();
+
+    if (!body.gameId || !body.playerId) {
+      return c.json({ error: "gameId and playerId are required" }, 400);
+    }
+
+    const loaded = await loadTurnContext(body.gameId, body.playerId);
+    if (!loaded.ok) {
+      return c.json({ error: loaded.error }, loaded.status);
+    }
+    const { ctx } = loaded;
+
+    if (ctx.game.mode !== "pvai" || body.playerId === ctx.game.player1Id) {
+      return c.json({ error: "Only the AI player can draft an argument" }, 400);
+    }
+
+    const lastPlayerArg = ctx.history[ctx.history.length - 1];
+    const argument = await generateOpponentArgumentWithRetry({
+      topic: ctx.game.topic,
+      position: ctx.position,
+      opponentArgument: lastPlayerArg?.content || "",
+      history: ctx.history,
+    });
+
+    return c.json({ argument });
+  } catch (err) {
+    if (err instanceof EmptyAIResponseError) {
+      console.error("AI draft error:", err.message);
+      return c.json(
+        { error: "AI tidak memberi jawaban. Coba kirim giliran lagi." },
+        503
+      );
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error("AI draft error:", msg);
+    return c.json({ error: `Failed to draft AI argument: ${msg}` }, 500);
+  }
+});
+
 // POST /api/resolve-turn — resolve a turn.
 // With `argument`: judge the submitted argument.
 // Without `argument`: the AI player writes and judges its turn in one call.
@@ -288,25 +335,35 @@ resolveTurnRouter.post("/", async (c) => {
       return c.json({ error: "gameId and playerId are required" }, 400);
     }
 
-    const isAITurn = body.argument === undefined;
-    if (!isAITurn) {
-      const wordCount = body.argument!.trim().split(/\s+/).length;
-      if (wordCount < 20) {
-        return c.json({ error: `Argument too short: ${wordCount} words (minimum 20)` }, 400);
-      }
-    }
-
     const loaded = await loadTurnContext(body.gameId, body.playerId);
     if (!loaded.ok) {
       return c.json({ error: loaded.error }, loaded.status);
     }
     const { ctx } = loaded;
 
+    const isAITurn = body.argument === undefined;
+    const isAIPlayer =
+      ctx.game.mode === "pvai" && body.playerId === ctx.game.player2Id;
+
+    if (!isAITurn) {
+      const submitted = body.argument!.trim();
+      if (!submitted) {
+        return c.json({ error: "Argument cannot be empty" }, 400);
+      }
+      // The AI's draft (phase 2) is not bound by the human minimum length.
+      if (!isAIPlayer) {
+        const wordCount = submitted.split(/\s+/).length;
+        if (wordCount < 20) {
+          return c.json({ error: `Argument too short: ${wordCount} words (minimum 20)` }, 400);
+        }
+      }
+    }
+
     let argument: string;
     let judgeResult: JudgeResult;
 
     if (isAITurn) {
-      if (ctx.game.mode !== "pvai" || body.playerId === ctx.game.player1Id) {
+      if (!isAIPlayer) {
         return c.json({ error: "Only the AI player can skip the argument" }, 400);
       }
       const lastPlayerArg = ctx.history[ctx.history.length - 1];
@@ -320,12 +377,15 @@ resolveTurnRouter.post("/", async (c) => {
       judgeResult = turn.judgeResult;
     } else {
       argument = body.argument!.trim();
-      judgeResult = await judgeArgument({
+      const judgeInput = {
         topic: ctx.game.topic,
         position: ctx.position,
         argument,
         history: ctx.history,
-      });
+      };
+      judgeResult = isAIPlayer
+        ? await judgeAIOpponentArgument(judgeInput)
+        : await judgeArgument(judgeInput);
     }
 
     const result = await finalizeTurn({
@@ -335,7 +395,7 @@ resolveTurnRouter.post("/", async (c) => {
       judgeResult,
     });
 
-    return c.json(isAITurn ? { ...result, argument } : result);
+    return c.json(isAITurn || isAIPlayer ? { ...result, argument } : result);
   } catch (err) {
     if (err instanceof EmptyAIResponseError) {
       console.error("Resolve turn error:", err.message);

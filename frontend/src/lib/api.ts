@@ -164,4 +164,16 @@ export const api = {
       },
       TURN_TIMEOUT_MS
     ),
+
+  // Phase 1 of the AI turn: only write the AI's argument so the chronicle can
+  // show it while the judge (resolveTurn with that argument) scores it.
+  generateAIDraft: (payload: { gameId: string; playerId: string }) =>
+    request<{ argument: string }>(
+      '/api/resolve-turn/ai-draft',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      TURN_TIMEOUT_MS
+    ),
 };

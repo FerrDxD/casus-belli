@@ -312,7 +312,7 @@ function historyBlock(history: Array<{ player: string; content: string }>): stri
     : "";
 }
 
-async function generateOpponentArgument(
+export async function generateOpponentArgument(
   input: OpponentInput
 ): Promise<string> {
   const prompt = `Topik debat: "${input.topic}"
@@ -370,6 +370,15 @@ function calibrateSelfJudge(result: JudgeResult): JudgeResult {
     relevansi: lower(result.relevansi),
     retorika: lower(result.retorika),
   };
+}
+
+// Judge a drafted AI argument with the same rubric as the human, applying the
+// self-judge calibration when no separate judge model is configured.
+export async function judgeAIOpponentArgument(
+  input: JudgeInput
+): Promise<JudgeResult> {
+  const result = await judgeArgument(input);
+  return getJudgeAIConfig() ? result : calibrateSelfJudge(result);
 }
 
 export interface OpponentTurnResult {
@@ -459,6 +468,26 @@ Argumen lawan yang harus kamu counter: "${input.opponentArgument}"${historyBlock
 }
 
 const AI_TURN_ATTEMPTS = 3;
+
+// Generate only the AI's argument, with the same retry policy as a full turn.
+// The client shows this text in the chronicle while the judge scores it.
+export async function generateOpponentArgumentWithRetry(
+  input: OpponentInput
+): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await generateOpponentArgument(input);
+    } catch (err) {
+      if (!(err instanceof EmptyAIResponseError) || attempt === AI_TURN_ATTEMPTS) {
+        throw err;
+      }
+      console.warn(
+        `AI argument returned an empty response (attempt ${attempt}/${AI_TURN_ATTEMPTS}), retrying`
+      );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+}
 
 // Retry the AI turn when the provider sends an empty answer.
 export async function resolveOpponentTurnWithRetry(

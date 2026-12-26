@@ -37,9 +37,6 @@
   );
  
   // ── Speech to Text (Web Speech API) ──
-  // The desk is mounted fresh on every one of the player's turns, so speech
-  // support is detected once per mount and the recognition instance lives for
-  // exactly as long as this desk does.
   const SpeechRecognitionCtor =
     typeof window !== 'undefined'
       ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
@@ -50,8 +47,38 @@
   let recognition: any = null;
   let interimText = $state('');
 
-  $effect(() => {
-    if (!SpeechRecognitionCtor) return;
+  function releaseRecognition() {
+    const rec = recognition;
+    recognition = null;
+    if (!rec) return;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try {
+      rec.abort?.();
+    } catch {
+      // Already stopped.
+    }
+  }
+
+  function stopListening() {
+    releaseRecognition();
+    isListening = false;
+    interimText = '';
+  }
+
+  function startListening() {
+    if (!SpeechRecognitionCtor || isListening) return;
+
+    // Mute any AI voice playback so the microphone only picks up the player.
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+
+    // Always start from a fresh instance: reusing an instance whose previous
+    // session was aborted leaves Chrome with a UI-only "recording" state and
+    // no actual microphone capture (the round-2 bug).
+    releaseRecognition();
 
     let rec: any;
     try {
@@ -67,6 +94,7 @@
     rec.lang = 'id-ID';
 
     rec.onresult = (event: any) => {
+      if (recognition !== rec) return;
       let currentInterim = '';
       for (let i = event.resultIndex; i < event.results.length; ++i) {
         if (event.results[i].isFinal) {
@@ -82,45 +110,42 @@
 
     rec.onerror = (e: any) => {
       console.error('Speech recognition error:', e);
+      if (recognition === rec) recognition = null;
       isListening = false;
       interimText = '';
     };
 
     rec.onend = () => {
+      if (recognition === rec) recognition = null;
       isListening = false;
       interimText = '';
     };
 
     recognition = rec;
-
-    return () => {
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      try {
-        rec.abort?.();
-      } catch {
-        // Already stopped.
-      }
-      if (recognition === rec) recognition = null;
-    };
-  });
-
-  function toggleSpeech() {
-    if (!recognition) return;
-    if (isListening) {
-      recognition.stop();
+    try {
+      rec.start();
+      isListening = true;
+    } catch (e) {
+      console.error('Failed to start speech recognition:', e);
+      recognition = null;
       isListening = false;
       interimText = '';
-    } else {
-      try {
-        recognition.start();
-        isListening = true;
-      } catch (e) {
-        console.error('Failed to start speech recognition:', e);
-      }
     }
   }
+
+  function toggleSpeech() {
+    if (isListening) stopListening();
+    else startListening();
+  }
+
+  // Release the microphone when this desk unmounts or becomes inactive.
+  $effect(() => {
+    return () => stopListening();
+  });
+
+  $effect(() => {
+    if (disabled || loading) stopListening();
+  });
  
   function handleKey(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -222,7 +247,7 @@
   <button
     id="btn-submit-argument"
     class="btn-submit-decree {loading ? 'loading' : ''}"
-    onclick={() => { if (isListening) { recognition?.stop(); isListening = false; } onSubmit(); }}
+    onclick={() => { if (isListening) stopListening(); onSubmit(); }}
     disabled={!isValid || disabled || loading}
   >
     {#if loading}
