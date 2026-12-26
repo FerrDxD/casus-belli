@@ -140,29 +140,38 @@ test("resolveTurn advances the round when player2 finishes its turn", async () =
   assert.equal(result.gameStatus, "active");
 });
 
-test("resolveTurn finishes the game when the round exceeds maxRounds", async () => {
-  const ctx = context({
-    game: baseGame({ currentTurn: PLAYER2_ID, roundNumber: 10, maxRounds: 10 }),
+function player2Context(
+  overrides: Partial<TurnContext> = {}
+): TurnContext {
+  return context({
+    game: baseGame({ currentTurn: PLAYER2_ID }),
     position: "contra",
-    myKingdom: {
-      id: "k2",
-      gameId: GAME_ID,
-      playerId: PLAYER2_ID,
-      hp: 100,
-      territoryPercent: 50,
-      artilleryCooldown: 0,
-      unitsOnField: [],
-    },
-    enemyKingdom: {
-      id: "k1",
-      gameId: GAME_ID,
-      playerId: PLAYER1_ID,
-      hp: 100,
-      territoryPercent: 50,
-      artilleryCooldown: 0,
-      unitsOnField: [],
-    },
+    myKingdom: baseKingdom("k2", PLAYER2_ID, GAME_ID),
+    enemyKingdom: baseKingdom("k1", PLAYER1_ID, GAME_ID),
     enemyPlayerId: PLAYER1_ID,
+    ...overrides,
+  });
+}
+
+test("resolveTurn keeps the game active after player1 finishes the final round", async () => {
+  const ctx = context({
+    game: baseGame({ currentTurn: PLAYER1_ID, roundNumber: 10, maxRounds: 10 }),
+  });
+  const result = resolveTurnResult({
+    ctx,
+    playerId: PLAYER1_ID,
+    argument: "Argumen pemain di ronde terakhir.",
+    judgeResult: judgeResult({ logika: 1, faktual: 1, relevansi: 1, retorika: 1 }),
+  });
+
+  assert.equal(result.gameStatus, "active");
+  assert.equal(result.newRound, 10);
+  assert.equal(result.nextTurn, PLAYER2_ID);
+});
+
+test("resolveTurn finishes the game when player2 completes the final round", async () => {
+  const ctx = player2Context({
+    game: baseGame({ currentTurn: PLAYER2_ID, roundNumber: 10, maxRounds: 10 }),
   });
   const result = resolveTurnResult({
     ctx,
@@ -172,8 +181,65 @@ test("resolveTurn finishes the game when the round exceeds maxRounds", async () 
   });
 
   assert.equal(result.gameStatus, "finished");
-  assert.equal(result.newRound, 11);
+  assert.equal(result.newRound, 10, "final round number is preserved");
   assert.ok(result.newEnemyHp < 100);
+});
+
+test("resolveTurn uses the configured maxRounds (e.g. 4) instead of 10", async () => {
+  const round3Player2 = player2Context({
+    game: baseGame({ currentTurn: PLAYER2_ID, roundNumber: 3, maxRounds: 4 }),
+  });
+  const round3Result = resolveTurnResult({
+    ctx: round3Player2,
+    playerId: PLAYER2_ID,
+    argument: "Argumen ronde ketiga.",
+    judgeResult: judgeResult(),
+  });
+  assert.equal(round3Result.gameStatus, "active");
+  assert.equal(round3Result.newRound, 4);
+  assert.equal(round3Result.combat.totalDamage, 25);
+
+  const round4Player1 = context({
+    game: baseGame({ currentTurn: PLAYER1_ID, roundNumber: 4, maxRounds: 4 }),
+  });
+  const round4P1Result = resolveTurnResult({
+    ctx: round4Player1,
+    playerId: PLAYER1_ID,
+    argument: "Argumen pembuka ronde keempat.",
+    judgeResult: judgeResult(),
+  });
+  assert.equal(round4P1Result.gameStatus, "active");
+  assert.equal(round4P1Result.newRound, 4);
+
+  const round4Player2 = player2Context({
+    game: baseGame({ currentTurn: PLAYER2_ID, roundNumber: 4, maxRounds: 4 }),
+  });
+  const round4P2Result = resolveTurnResult({
+    ctx: round4Player2,
+    playerId: PLAYER2_ID,
+    argument: "Argumen penutup ronde keempat.",
+    judgeResult: judgeResult(),
+  });
+  assert.equal(round4P2Result.gameStatus, "finished");
+  assert.equal(round4P2Result.newRound, 4);
+});
+
+test("resolveTurn returns combat and judgeResult consistent with the HP change", async () => {
+  const ctx = context({
+    enemyKingdom: baseKingdom("k2", PLAYER2_ID, GAME_ID, { hp: 77 }),
+  });
+  const judge = judgeResult({ logika: 6, faktual: 5, relevansi: 7, retorika: 8, explicitly_counters_previous: false });
+  const result = resolveTurnResult({
+    ctx,
+    playerId: PLAYER1_ID,
+    argument: "Argumen dengan hasil penilaian tertentu.",
+    judgeResult: judge,
+  });
+
+  assert.deepEqual(result.judgeResult, judge);
+  assert.equal(result.combat.totalDamage, result.argumentRecord.damageDealt);
+  assert.equal(result.combat.totalDamage, 9);
+  assert.equal(result.newEnemyHp, 77 - result.combat.totalDamage);
 });
 
 test("resolveTurn finishes the game when enemy HP reaches 0", async () => {

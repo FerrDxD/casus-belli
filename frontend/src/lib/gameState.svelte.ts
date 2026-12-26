@@ -88,17 +88,11 @@ class GameStore {
     }
 
     if (gameStatus === 'finished') {
+      // After the final round (or an early KO) the side with more remaining HP
+      // wins. Equal HP after both sides finished the last round is a draw.
       const myHp = this.player1Kingdom?.hp ?? 0;
       const enemyHp = this.player2Kingdom?.hp ?? 0;
-      if (enemyHp <= 0) {
-        this.winner = 'player';
-      } else if (myHp <= 0) {
-        this.winner = 'ai';
-      } else {
-        const myTerr = this.player1Kingdom?.territoryPercent ?? 50;
-        const aiTerr = this.player2Kingdom?.territoryPercent ?? 50;
-        this.winner = myTerr > aiTerr ? 'player' : myTerr < aiTerr ? 'ai' : 'draw';
-      }
+      this.winner = myHp > enemyHp ? 'player' : enemyHp > myHp ? 'ai' : 'draw';
 
       if (this.winner === 'player' && this.campaignPreset) {
         if (!this.conqueredKingdoms.includes(this.campaignPreset.aiKingdomName)) {

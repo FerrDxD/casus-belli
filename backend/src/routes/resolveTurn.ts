@@ -10,7 +10,12 @@ import {
   EmptyAIResponseError,
   type JudgeResult,
 } from "../services/ai.js";
-import { calculateCombat, shiftTerritory, type UnitType } from "../services/combat.js";
+import {
+  calculateCombat,
+  shiftTerritory,
+  type CombatResult,
+  type UnitType,
+} from "../services/combat.js";
 
 const resolveTurnRouter = new Hono();
 
@@ -144,6 +149,9 @@ export interface ArgumentRecord {
 }
 
 export interface FinalizeTurnResult {
+  // The client needs both to render the score reveal and the chronicle entry.
+  judgeResult: JudgeResult;
+  combat: CombatResult;
   newEnemyHp: number;
   newMyTerritory: number;
   newEnemyTerritory: number;
@@ -187,12 +195,20 @@ export function resolveTurnResult(opts: {
 
   const isPlayer1 = playerId === game.player1Id;
   const nextTurn = isPlayer1 ? game.player2Id! : game.player1Id;
-  const newRound = !isPlayer1 ? game.roundNumber + 1 : game.roundNumber;
+  const finishedRound = !isPlayer1 && game.roundNumber >= game.maxRounds;
 
   let newStatus: "active" | "finished" = "active";
-  if (newEnemyHp <= 0 || newRound > game.maxRounds) {
+  if (newEnemyHp <= 0 || finishedRound) {
     newStatus = "finished";
   }
+
+  // Round only advances once player2 has answered and the game continues.
+  // On the final turn keep roundNumber at maxRounds so the end screen reports
+  // the configured campaign length instead of maxRounds + 1.
+  const newRound =
+    !isPlayer1 && newStatus === "active"
+      ? game.roundNumber + 1
+      : game.roundNumber;
 
   const argumentRecord: ArgumentRecord = {
     gameId: game.id,
@@ -211,6 +227,8 @@ export function resolveTurnResult(opts: {
   };
 
   return {
+    judgeResult,
+    combat,
     newEnemyHp,
     newMyTerritory,
     newEnemyTerritory,

@@ -23,6 +23,14 @@ gamesRouter.post("/", async (c) => {
       return c.json({ error: "topic and player1KingdomName are required" }, 400);
     }
 
+    // The client slider offers 4..20 rounds. Ignore anything invalid instead
+    // of persisting a value that would end the game immediately or never.
+    const requestedRounds = Number(body.maxRounds);
+    const maxRounds =
+      Number.isFinite(requestedRounds) && requestedRounds >= 4
+        ? Math.min(20, Math.round(requestedRounds))
+        : 10;
+
     const player1Id = randomUUID();
     // Always generate a real UUID — even for AI player in pvai mode.
     // Never use the string "ai" because player_id is a UUID column.
@@ -43,7 +51,7 @@ gamesRouter.post("/", async (c) => {
         player1KingdomColor: body.player1KingdomColor || "#e74c3c",
         player2KingdomColor: body.player2KingdomColor || "#3498db",
         currentTurn: player1Id,
-        maxRounds: body.maxRounds || 10,
+        maxRounds,
       })
       .returning();
 
