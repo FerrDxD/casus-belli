@@ -48,6 +48,9 @@ export const games = pgTable("games", {
   currentTurn: uuid("current_turn").notNull(),
   roundNumber: integer("round_number").notNull().default(1),
   maxRounds: integer("max_rounds").notNull().default(10),
+  // Ownership: set when the game was created by a logged-in user or a guest.
+  ownerUserId: uuid("owner_user_id"),
+  guestSessionId: text("guest_session_id"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -115,6 +118,8 @@ export const users = pgTable("users", {
   displayName: text("display_name").notNull(),
   kingdomName: text("kingdom_name").notNull(),
   kingdomColor: text("kingdom_color").notNull().default("#e74c3c"),
+  // Nullable for legacy rows created before password auth existed.
+  passwordHash: text("password_hash"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
