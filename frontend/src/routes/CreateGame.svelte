@@ -95,6 +95,27 @@
       loading = false;
     }
   }
+
+  // Bab surat yang ter-reveal saat masuk viewport (dynamic scroll reveal)
+  let revealedChapters: Record<number, boolean> = $state({});
+
+  $effect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const sections = Array.from(document.querySelectorAll<HTMLElement>('[data-chapter]'));
+    if (!sections.length) return;
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          const idx = Number((entry.target as HTMLElement).dataset.chapter);
+          if (!Number.isNaN(idx)) {
+            revealedChapters = { ...revealedChapters, [idx]: true };
+          }
+        }
+      }
+    }, { rootMargin: '-45% 0px -45% 0px' });
+    sections.forEach((s) => io.observe(s));
+    return () => io.disconnect();
+  });
 </script>
 
 <div class="create-page">
@@ -136,8 +157,11 @@
     <div class="corner corner-bl" aria-hidden="true"></div>
     <div class="corner corner-br" aria-hidden="true"></div>
 
-    <!-- ── Header ── -->
-    <header class="scroll-header">
+    <!-- ── Bab 0: Surat Pengantar ── -->
+    <section class="letter-page" data-chapter="0" class:revealed={revealedChapters[0]}>
+      <div class="letter-seal" aria-hidden="true"></div>
+      <div class="letter-chapter-label">BAB 00 — SURAT PENGANTAR</div>
+      <header class="scroll-header">
       <div class="header-emblem" aria-hidden="true">⚔</div>
       <div class="header-ornament" aria-hidden="true">
         <span class="ornament-line"></span>
@@ -162,10 +186,14 @@
         <span class="ornament-diamond">◆</span>
         <span class="ornament-line"></span>
       </div>
-    </header>
+      </header>
+    </section>
 
-    <!-- ── Topic Section ── -->
-    <section class="form-section" id="topic-section">
+    <!-- ── Bab 1: Dekret Topik Perang ── -->
+    <section class="letter-page" data-chapter="1" class:revealed={revealedChapters[1]}>
+      <div class="letter-seal" aria-hidden="true"></div>
+      <div class="letter-chapter-label">BAB 01 — DEKRET TOPIK PERANG</div>
+      <section class="form-section" id="topic-section">
       <div class="section-eyebrow">
         <span class="eyebrow-icon">📜</span>
         <span class="eyebrow-text">Dekret Perang {gs.campaignPreset ? '(Topik Resmi Kampanye)' : ''}</span>
@@ -205,10 +233,14 @@
           </div>
         </div>
       {/if}
+      </section>
     </section>
 
-    <!-- ── VS / Kingdom Setup ── -->
-    <section class="form-section kingdoms-section">
+    <!-- ── Bab 2: Lambang Dua Kerajaan ── -->
+    <section class="letter-page" data-chapter="2" class:revealed={revealedChapters[2]}>
+      <div class="letter-seal" aria-hidden="true"></div>
+      <div class="letter-chapter-label">BAB 02 — LAMBAH DUA KERAJAAN</div>
+      <section class="form-section kingdoms-section">
       <div class="section-eyebrow">
         <span class="eyebrow-icon">🏰</span>
         <span class="eyebrow-text">Dua Kerajaan</span>
@@ -327,10 +359,14 @@
         </div>
 
       </div>
+      </section>
     </section>
 
-    <!-- ── Rounds Section ── -->
-    <section class="form-section">
+    <!-- ── Bab 3: Dekret Panjang Kampanye ── -->
+    <section class="letter-page" data-chapter="3" class:revealed={revealedChapters[3]}>
+      <div class="letter-seal" aria-hidden="true"></div>
+      <div class="letter-chapter-label">BAB 03 — DEKRET PANJANG KAMPANYE</div>
+      <section class="form-section">
       <div class="section-eyebrow">
         <span class="eyebrow-icon">⏳</span>
         <span class="eyebrow-text">Panjang Kampanye {gs.campaignPreset ? '(Resmi 10 Ronde)' : ''}</span>
@@ -369,38 +405,43 @@
         </div>
         <span class="slider-label-end">20</span>
       </div>
+      </section>
     </section>
 
-    <!-- ── Error ── -->
-    {#if error}
-      <div class="error-banner" role="alert">
-        <span class="error-icon">⚠</span>
-        <span>{error}</span>
-      </div>
-    {/if}
+    <!-- ── Bab 4: Tanda Tangan ── -->
+    <section class="letter-page" data-chapter="4" class:revealed={revealedChapters[4]}>
+      <div class="letter-seal" aria-hidden="true"></div>
+      <div class="letter-chapter-label">BAB 04 — TANDA TANGAN</div>
+      {#if error}
+        <div class="error-banner" role="alert">
+          <span class="error-icon">⚠</span>
+          <span>{error}</span>
+        </div>
+      {/if}
 
-    <!-- ── CTA ── -->
-    <div class="cta-wrapper">
-      <div class="cta-aura" aria-hidden="true"></div>
-      <button
-        id="btn-create-game"
-        class="btn-war {loading ? 'btn-war-loading' : ''}"
-        onclick={startGame}
-        disabled={loading}
-      >
-        {#if loading}
-          <span class="war-spinner"></span>
-          <span class="war-text">Menyiapkan Medan Perang...</span>
-        {:else}
-          <span class="war-icon">⚔</span>
-          <span class="war-text">Mulai Perang!</span>
-          <span class="war-icon">⚔</span>
-        {/if}
-      </button>
-      <p class="cta-footnote">
-        Sekali genderang ditabuh, tidak ada jalan kembali.
-      </p>
-    </div>
+      <!-- ── CTA ── -->
+      <div class="cta-wrapper">
+        <div class="cta-aura" aria-hidden="true"></div>
+        <button
+          id="btn-create-game"
+          class="btn-war {loading ? 'btn-war-loading' : ''}"
+          onclick={startGame}
+          disabled={loading}
+        >
+          {#if loading}
+            <span class="war-spinner"></span>
+            <span class="war-text">Menyiapkan Medan Perang...</span>
+          {:else}
+            <span class="war-icon">⚔</span>
+            <span class="war-text">Mulai Perang!</span>
+            <span class="war-icon">⚔</span>
+          {/if}
+        </button>
+        <p class="cta-footnote">
+          Sekali genderang ditabuh, tidak ada jalan kembali.
+        </p>
+      </div>
+    </section>
 
   </div><!-- end scroll-wrapper -->
 
@@ -1192,6 +1233,81 @@
     font-style: italic;
     color: rgba(232,213,163,0.28);
     text-align: center;
+  }
+
+  /* ── Bab surat (war letter) ── */
+  .letter-page {
+    position: relative;
+    border: 1px solid rgba(245, 200, 66, 0.22);
+    border-radius: 4px;
+    padding: 1.75rem 2rem;
+    margin-bottom: 2.25rem;
+    background: linear-gradient(180deg, rgba(26, 26, 44, 0.9) 0%, rgba(14, 14, 26, 0.95) 100%);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.6),
+      0 18px 48px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(245, 200, 66, 0.08);
+    opacity: 0;
+    transform: translateY(26px);
+    transition: opacity 0.7s var(--ease-out), transform 0.7s var(--ease-out);
+  }
+
+  .letter-page.revealed {
+    opacity: 1;
+    transform: none;
+  }
+
+  .letter-chapter-label {
+    font-family: var(--font-title);
+    font-size: 0.64rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: rgba(245, 200, 66, 0.75);
+    text-align: center;
+    margin-bottom: 1.4rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .letter-chapter-label::before,
+  .letter-chapter-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(245, 200, 66, 0.35), transparent);
+  }
+
+  .letter-seal {
+    position: absolute;
+    right: 1rem;
+    bottom: 1rem;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #c98d4e 0%, #8a5a2b 55%, #5a3a17 100%);
+    box-shadow:
+      inset -2px -2px 6px rgba(0, 0, 0, 0.65),
+      0 0 12px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .letter-seal::after {
+    content: '';
+    position: absolute;
+    inset: 9px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #e0b27a, #a97c4e 60%, #6e4a28);
+    box-shadow: inset 0 0 4px rgba(0, 0, 0, 0.4);
+  }
+
+  .letter-page:nth-of-type(2) { transition-delay: 0.12s; }
+  .letter-page:nth-of-type(3) { transition-delay: 0.24s; }
+  .letter-page:nth-of-type(4) { transition-delay: 0.36s; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .letter-page { opacity: 1; transform: none; transition: none; }
   }
 
   /* ── Responsive ── */
