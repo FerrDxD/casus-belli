@@ -53,6 +53,24 @@ async function runMigration() {
     `;
     console.log("   ✅ Index berhasil dibuat\n");
 
+    // Tabel users/guest_sessions dari migrasi 20241226 dibuat tanpa DEFAULT
+    // pada kolom id, padahal Drizzle mengandalkan gen_random_uuid(). Tanpa
+    // default ini INSERT gagal dengan "null value in column id".
+    console.log("4. Memastikan default gen_random_uuid() pada kolom id...");
+    await sql`
+      ALTER TABLE users
+      ALTER COLUMN id SET DEFAULT gen_random_uuid()
+    `;
+    await sql`
+      ALTER TABLE guest_sessions
+      ALTER COLUMN id SET DEFAULT gen_random_uuid()
+    `;
+    await sql`
+      ALTER TABLE users
+      ALTER COLUMN kingdom_color SET DEFAULT '#e74c3c'
+    `;
+    console.log("   ✅ Default kolom siap\n");
+
     console.log("✅ Migrasi selesai!");
   } catch (error) {
     console.error("❌ Error selama migrasi:", error);

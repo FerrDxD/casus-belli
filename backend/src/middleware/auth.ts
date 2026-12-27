@@ -11,6 +11,7 @@
  * `requireAuth` then simply enforces whether anonymous/guest access is allowed.
  */
 
+import { randomUUID } from "node:crypto";
 import { Context, Next } from "hono";
 import jwt from "jsonwebtoken";
 import { db } from "../db/client.js";
@@ -96,7 +97,9 @@ export async function resolveIdentity(c: Context, next: Next) {
         .limit(1);
 
       if (existing.length === 0) {
-        await db.insert(guestSessions).values({ sessionId: guestSessionId });
+        await db
+          .insert(guestSessions)
+          .values({ id: randomUUID(), sessionId: guestSessionId });
       } else {
         await db
           .update(guestSessions)

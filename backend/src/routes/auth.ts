@@ -2,6 +2,7 @@
  * Authentication endpoints with Guest → Login upgrade flow
  */
 
+import { randomUUID } from "node:crypto";
 import { Hono, Context } from "hono";
 import { generateToken, getSession } from "../middleware/auth.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
@@ -49,7 +50,9 @@ async function linkGuestSession(c: Context, userId: string, explicitId?: string)
       .set({ userId, lastActivity: new Date() })
       .where(eq(guestSessions.sessionId, guestSessionId));
   } else {
-    await db.insert(guestSessions).values({ sessionId: guestSessionId, userId });
+    await db
+      .insert(guestSessions)
+      .values({ id: randomUUID(), sessionId: guestSessionId, userId });
   }
 }
 
@@ -100,9 +103,11 @@ authRouter.post("/register", async (c) => {
     const [newUser] = await db
       .insert(users)
       .values({
+        id: randomUUID(),
         email,
         displayName,
         kingdomName,
+        kingdomColor: "#e74c3c",
         passwordHash: hashPassword(password),
       })
       .returning();
