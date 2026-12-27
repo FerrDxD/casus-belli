@@ -133,6 +133,8 @@ export interface Game {
   topic: string;
   mode: 'pvp' | 'pvai';
   status: 'waiting' | 'active' | 'finished';
+  /** Server-rolled side for player 1; the opponent argues the opposite. */
+  player1Position: 'pro' | 'contra';
   player1Id: string;
   player2Id: string | null;
   player1KingdomName: string;

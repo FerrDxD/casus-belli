@@ -1,6 +1,8 @@
 <script lang="ts">
   import { api } from '../lib/api.js';
+  import type { Game, KingdomState } from '../lib/api.js';
   import { gs } from '../lib/gameState.svelte.js';
+  import SideSpin from '../components/SideSpin.svelte';
 
   const KINGDOM_COLORS = [
     { name: 'Crimson', value: '#e74c3c' },
@@ -28,6 +30,21 @@
   let maxRounds = $state(10);
   let loading = $state(false);
   let error = $state('');
+
+  // Created match waiting on the pre-battle side spin. The game only opens
+  // after the player has seen their rolled side and confirmed.
+  let pendingMatch = $state<{
+    game: Game;
+    kingdoms: KingdomState[];
+    myPlayerId: string;
+  } | null>(null);
+
+  function enterBattle() {
+    if (!pendingMatch) return;
+    const { game, kingdoms, myPlayerId } = pendingMatch;
+    pendingMatch = null;
+    gs.initGame(game, kingdoms, myPlayerId);
+  }
 
   // Ember particles same as Home
   const embers = Array.from({ length: 16 }, (_, i) => ({
@@ -69,7 +86,9 @@
         game = stateRes.game;
         kingdoms = stateRes.kingdoms;
       }
-      gs.initGame(game, kingdoms, res.player1Id);
+      // Show the spin first. gs.initGame runs from enterBattle() once the
+      // player has seen the server-assigned side and pressed the button.
+      pendingMatch = { game, kingdoms, myPlayerId: res.player1Id };
     } catch (e: unknown) {
       error = e instanceof Error ? e.message : 'Failed to create game';
     } finally {
@@ -384,6 +403,19 @@
     </div>
 
   </div><!-- end scroll-wrapper -->
+
+  {#if pendingMatch}
+    {#key pendingMatch.game.id}
+      <SideSpin
+        assigned={pendingMatch.game.player1Position === 'contra' ? 'contra' : 'pro'}
+        myKingdomName={pendingMatch.game.player1KingdomName}
+        opponentKingdomName={pendingMatch.game.player2KingdomName}
+        myColor={pendingMatch.game.player1KingdomColor}
+        aiColor={pendingMatch.game.player2KingdomColor}
+        onConfirm={enterBattle}
+      />
+    {/key}
+  {/if}
 </div>
 
 <style>
