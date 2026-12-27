@@ -1,5 +1,6 @@
 <script lang="ts">
   import { gs } from '../lib/gameState.svelte.js';
+  import { auth } from '../lib/auth.svelte.js';
   import { formatTerritory } from '../lib/format.js';
 
   let copied = $state(false);
@@ -111,6 +112,23 @@
             🖨️ Cetak / Unduh PDF
           </button>
         </div>
+      </div>
+    {/if}
+
+    <!-- Save gate: shown after a win to guests, never blocking further play. -->
+    {#if gs.winner === 'player' && !auth.isAuthenticated}
+      <div class="save-gate">
+        <span class="save-gate-title">Kemenangan ini belum tersimpan permanen</span>
+        <span class="save-gate-sub">
+          Kamu bermain sebagai tamu. Masuk atau daftar agar progres kampanye dan identitas kerajaanmu tersimpan.
+        </span>
+        <button
+          type="button"
+          class="btn-save-gate"
+          onclick={() => auth.openAuth('login', 'save')}
+        >
+          Masuk / Daftar untuk Menyimpan
+        </button>
       </div>
     {/if}
 
@@ -336,9 +354,62 @@
     background: #6a1515;
   }
 
+  .save-gate {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 1.5rem;
+    padding: 0.9rem 1rem;
+    border-radius: 14px;
+    background: rgba(245, 200, 66, 0.06);
+    border: 1px solid rgba(245, 200, 66, 0.22);
+  }
+
+  .save-gate-title {
+    font-family: var(--font-title);
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--gold-bright);
+  }
+
+  .save-gate-sub {
+    max-width: 400px;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    color: rgba(232, 213, 163, 0.65);
+  }
+
+  .btn-save-gate {
+    margin-top: 0.35rem;
+    padding: 0.55rem 1.05rem;
+    border-radius: 100px;
+    border: 1px solid rgba(245, 200, 66, 0.55);
+    background: linear-gradient(135deg, #d4a017, #f5c842);
+    color: #1a0e00;
+    font-family: var(--font-title);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: transform 0.2s var(--ease-out), box-shadow 0.2s;
+  }
+
+  .btn-save-gate:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 0 20px rgba(245, 200, 66, 0.35);
+  }
+
+  .btn-save-gate:focus-visible {
+    outline: 2px solid var(--gold-bright);
+    outline-offset: 2px;
+  }
+
   @media print {
     :global(body) { background: #fff !important; color: #000 !important; }
-    .actions, .best-arg, .stats-grid, .result-icon, .result-subtitle { display: none !important; }
+    .actions, .save-gate, .best-arg, .stats-grid, .result-icon, .result-subtitle { display: none !important; }
     .treaty-box { box-shadow: none !important; border: 2px solid #000 !important; width: 100% !important; }
     .treaty-actions { display: none !important; }
   }
