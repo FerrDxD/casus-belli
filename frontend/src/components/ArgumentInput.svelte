@@ -5,13 +5,20 @@
     loading = false,
     onSubmit,
     artilleryCooldown = 0,
+    position = 'pro',
   }: {
     argument: string;
     disabled?: boolean;
     loading?: boolean;
     onSubmit: () => void;
     artilleryCooldown?: number;
+    position?: 'pro' | 'contra';
   } = $props();
+
+  const sideVerb = $derived(position === 'contra' ? 'MENENTANG' : 'MEMBELA');
+  const placeholderText = $derived(
+    `Tuliskan argumenmu untuk ${sideVerb} topik di atas perkamen ini, atau tekan tombol 'Orasi Suara' untuk berpidato langsung...\n\n(Tekan Ctrl + Enter untuk langsung mengirim dekret)`
+  );
  
   const MIN_WORDS = 20;
   const MAX_WORDS = 150;
@@ -197,9 +204,7 @@
     <textarea
       id="argument-textarea"
       bind:value={argument}
-      placeholder="Tuliskan argumenmu di atas perkamen ini, atau tekan tombol 'Orasi Suara' untuk berpidato langsung...
- 151: 
-      (Tekan Ctrl + Enter untuk langsung mengirim dekret)"
+      placeholder={placeholderText}
       rows={5}
       {disabled}
       onkeydown={handleKey}

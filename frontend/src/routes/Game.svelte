@@ -8,6 +8,15 @@
   import TurnIndicator from '../components/TurnIndicator.svelte';
   import ScoreReveal from '../components/ScoreReveal.svelte';
 
+  // The server rolled the player's side when the game was created. Older
+  // games without the field default to PRO, matching the pre-spin behaviour.
+  const myPosition = $derived<'pro' | 'contra'>(
+    gs.game?.player1Position === 'contra' ? 'contra' : 'pro'
+  );
+  const enemyPosition = $derived<'pro' | 'contra'>(
+    myPosition === 'pro' ? 'contra' : 'pro'
+  );
+
   let argument = $state('');
   let loading = $state(false);
   let aiThinking = $state(false);
@@ -280,6 +289,19 @@
       <span class="decree-title">DEKRET MEDAN PERANG:</span>
       <span class="decree-text">"{gs.game.topic}"</span>
     </div>
+    <div class="decree-side-row">
+      <span class="side-pill mine {myPosition}">
+        <span class="side-pill-cap">Sisi Kamu</span>
+        <strong>{myPosition === 'pro' ? 'PRO' : 'KONTRA'}</strong>
+        <span class="side-pill-verb">
+          {myPosition === 'pro' ? '· Membela topik' : '· Menentang topik'}
+        </span>
+      </span>
+      <span class="side-pill enemy {enemyPosition}">
+        <span class="side-pill-cap">Lawan</span>
+        <strong>{enemyPosition === 'pro' ? 'PRO' : 'KONTRA'}</strong>
+      </span>
+    </div>
     <div class="decree-frame right"></div>
   </div>
 
@@ -310,6 +332,7 @@
         <ArgumentInput
           bind:argument
           {loading}
+          position={myPosition}
           onSubmit={submitArgument}
           artilleryCooldown={gs.player1Kingdom.artilleryCooldown}
         />
@@ -550,8 +573,10 @@
   /* ── Topic Decree Banner ── */
   .topic-decree-banner {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 0.4rem;
     background: linear-gradient(90deg, rgba(212, 160, 23, 0) 0%, rgba(212, 160, 23, 0.12) 25%, rgba(212, 160, 23, 0.12) 75%, rgba(212, 160, 23, 0) 100%);
     border-top: 1px solid rgba(245, 200, 66, 0.25);
     border-bottom: 1px solid rgba(245, 200, 66, 0.25);
@@ -560,6 +585,61 @@
     z-index: 5;
     text-align: center;
   }
+
+  .decree-side-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .side-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.2rem 0.7rem;
+    border-radius: 100px;
+    border: 1px solid rgba(245, 200, 66, 0.4);
+    background: rgba(245, 200, 66, 0.1);
+    color: var(--gold-bright);
+    font-family: var(--font-title);
+    font-size: 0.66rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.4;
+  }
+
+  .side-pill strong {
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    font-weight: 700;
+  }
+
+  .side-pill.contra {
+    border-color: rgba(231, 76, 60, 0.5);
+    background: rgba(231, 76, 60, 0.13);
+    color: #f2836f;
+  }
+
+  .side-pill.mine { box-shadow: 0 0 14px rgba(245, 200, 66, 0.16); }
+  .side-pill.mine.contra { box-shadow: 0 0 14px rgba(231, 76, 60, 0.18); }
+
+  .side-pill-cap {
+    color: rgba(232, 213, 163, 0.55);
+    font-size: 0.6rem;
+  }
+
+  .side-pill-verb {
+    font-family: var(--font-lore);
+    font-style: italic;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 0.82rem;
+    color: rgba(232, 213, 163, 0.72);
+  }
+
+  .side-pill.enemy { opacity: 0.85; }
 
   .decree-content {
     display: flex;
