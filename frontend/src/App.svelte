@@ -1,8 +1,29 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { gs } from './lib/gameState.svelte.js';
+  import { auth } from './lib/auth.svelte.js';
+  import AccountChip from './components/AccountChip.svelte';
+  import AuthModal from './components/AuthModal.svelte';
   // Home is the landing route and stays in the initial bundle for LCP.
   // Every other route is split into its own chunk and fetched on demand.
   import Home from './routes/Home.svelte';
+
+  // Resolve guest session / stored token once on boot. Gameplay starts as a
+  // guest immediately, so we never block rendering on this.
+  onMount(() => {
+    void auth.bootstrap();
+  });
+
+  // Keep campaign progress scoped to the active identity. A guest keeps an
+  // ephemeral bucket; signing in claims it into the account (and logging out
+  // returns to the guest bucket without touching the account's progress).
+  $effect(() => {
+    if (auth.status === 'user' && auth.user) {
+      gs.setProgressOwner(`user:${auth.user.id}`);
+    } else if (auth.status === 'guest') {
+      gs.setProgressOwner('guest');
+    }
+  });
 </script>
 
 <svelte:head>
@@ -57,6 +78,10 @@
     <div class="route-error" role="alert">Gagal memuat halaman. Muat ulang untuk mencoba lagi.</div>
   {/await}
 {/if}
+
+<!-- Global account entry point + auth modal (available on every route). -->
+<AccountChip />
+<AuthModal />
 
 <style>
   .route-skeleton {
