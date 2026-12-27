@@ -6,7 +6,7 @@ import { gamesRouter } from "./routes/games.js";
 import { judgeRouter } from "./routes/judge.js";
 import { resolveTurnRouter } from "./routes/resolveTurn.js";
 import { authRouter } from "./routes/auth.js";
-import { requireAuth } from "./middleware/auth.js";
+import { requireAuth, resolveIdentity } from "./middleware/auth.js";
 
 const app = new Hono();
 
@@ -48,7 +48,7 @@ app.use(
   cors({
     origin: [env.FRONTEND_URL, "http://localhost:5173", "http://localhost:4173"],
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Guest-Session"],
     credentials: false,
     // Cache CORS preflights so POST turns do not pay an extra OPTIONS round-trip.
     maxAge: 86400,
@@ -143,11 +143,15 @@ app.get("/health", (c) => {
 app.use("/api/judge", rateLimit({ windowSec: 300, maxRequests: 10 }));
 app.use("/api/resolve-turn", rateLimit({ windowSec: 60, maxRequests: 10 }));
 
-// Auth routes - no authentication required (but tracks guest sessions)
+// Resolve caller identity (Bearer token or guest session) for every API route.
+app.use("/api/*", resolveIdentity);
+
+// Auth routes - no authentication required (identity is resolved above)
 app.route("/api/auth", authRouter);
 
-// Protected API routes - require Bearer token OR valid guest session
-// Guest mode: users can play but progress won't persist
+// Protected API routes - require Bearer token OR guest session
+// Guest-first: anyone can play as a guest, progress is tied to the guest session
+app.use("/api/games", requireAuth({ guestAllowed: true }));
 app.use("/api/games/:id", requireAuth({ guestAllowed: true }));
 app.use("/api/judge", requireAuth({ guestAllowed: true }));
 app.use("/api/resolve-turn", requireAuth({ guestAllowed: true }));
