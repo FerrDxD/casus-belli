@@ -39,6 +39,9 @@ export const games = pgTable("games", {
   topic: text("topic").notNull(),
   mode: gameModeEnum("mode").notNull().default("pvai"),
   status: gameStatusEnum("status").notNull().default("waiting"),
+  // Debate side player 1 argues for, rolled on the server at creation time.
+  // Existing games default to "pro" (the pre-spin behaviour).
+  player1Position: text("player1_position").notNull().default("pro"),
   player1Id: uuid("player1_id").notNull(),
   player2Id: uuid("player2_id"), // null for vs AI
   player1KingdomName: text("player1_kingdom_name").notNull(),

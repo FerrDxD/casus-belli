@@ -3,7 +3,7 @@ import { getSession } from "../middleware/auth.js";
 import { db } from "../db/client.js";
 import { games, kingdomState } from "../db/schema.js";
 import { eq } from "drizzle-orm";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 
 const gamesRouter = new Hono();
 
@@ -42,6 +42,13 @@ gamesRouter.post("/", async (c) => {
     const ownerUserId = getSession(c)?.userId ?? null;
     const guestSessionId = ownerUserId ? null : c.get("guestSessionId") ?? null;
 
+    // Roll the player's debate side on the server. The client spin only
+    // animates toward this stored value, so the spin, the judge prompt, the
+    // AI opponent and the in-game banner always agree. Player 1 still takes
+    // the first turn regardless of side.
+    const player1Position: "pro" | "contra" =
+      randomInt(2) === 0 ? "pro" : "contra";
+
     const [game] = await db
       .insert(games)
       .values({
@@ -50,6 +57,7 @@ gamesRouter.post("/", async (c) => {
         // pvai starts immediately active — no waiting room needed.
         // pvp would stay 'waiting' until the second player joins.
         status: (body.mode === "pvp") ? "waiting" : "active",
+        player1Position,
         player1Id,
         player2Id,
         player1KingdomName: body.player1KingdomName,

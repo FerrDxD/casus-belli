@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveTurnResult } from "./resolveTurn.js";
+import { positionForPlayer, resolveTurnResult } from "./resolveTurn.js";
 import type { TurnContext } from "./resolveTurn.js";
 import type { JudgeResult } from "../services/ai.js";
 import type { KingdomRow } from "./resolveTurn.js";
@@ -28,6 +28,7 @@ function baseGame(overrides: Partial<TurnContext["game"]> = {}): TurnContext["ga
     topic: "Topik uji",
     mode: "pvai",
     status: "active",
+    player1Position: "pro",
     player1Id: PLAYER1_ID,
     player2Id: PLAYER2_ID,
     player1KingdomName: "Kerajaan Pemain",
@@ -301,4 +302,23 @@ test("resolveTurn records the argument with content, scores, and unitTriggered",
   assert.equal(rec.flaggedFallacy, null);
   assert.equal(rec.unitTriggered, "cavalry");
   assert.equal(rec.damageDealt, 10);
+});
+
+test("positionForPlayer gives player1 pro and the opponent contra when the spin landed on pro", async () => {
+  const game = baseGame({ player1Position: "pro" });
+
+  assert.equal(positionForPlayer(game, PLAYER1_ID), "pro");
+  assert.equal(positionForPlayer(game, PLAYER2_ID), "contra");
+});
+
+test("positionForPlayer gives player1 contra and the opponent pro when the spin landed on contra", async () => {
+  const game = baseGame({ player1Position: "contra" });
+
+  assert.equal(positionForPlayer(game, PLAYER1_ID), "contra");
+  assert.equal(positionForPlayer(game, PLAYER2_ID), "pro");
+});
+
+test("positionForPlayer falls back to player1 pro for legacy or unknown stored values", async () => {
+  assert.equal(positionForPlayer(baseGame({ player1Position: "" }), PLAYER1_ID), "pro");
+  assert.equal(positionForPlayer(baseGame({ player1Position: "" }), PLAYER2_ID), "contra");
 });

@@ -30,6 +30,7 @@ export type TurnGameRow = Pick<
   | "topic"
   | "mode"
   | "status"
+  | "player1Position"
   | "player1Id"
   | "player2Id"
   | "player1KingdomName"
@@ -38,6 +39,20 @@ export type TurnGameRow = Pick<
   | "roundNumber"
   | "maxRounds"
 >;
+
+/**
+ * Which side a player argues for, given the game's stored player-1 side.
+ * Player 2 (including the AI opponent) always argues the opposite side.
+ */
+export function positionForPlayer(
+  game: Pick<TurnGameRow, "player1Id" | "player1Position">,
+  playerId: string
+): "pro" | "contra" {
+  const player1Position: "pro" | "contra" =
+    game.player1Position === "contra" ? "contra" : "pro";
+  if (playerId === game.player1Id) return player1Position;
+  return player1Position === "pro" ? "contra" : "pro";
+}
 
 export interface TurnContext {
   game: TurnGameRow;
@@ -65,6 +80,7 @@ async function loadTurnContext(
         topic: games.topic,
         mode: games.mode,
         status: games.status,
+        player1Position: games.player1Position,
         player1Id: games.player1Id,
         player2Id: games.player2Id,
         player1KingdomName: games.player1KingdomName,
@@ -122,9 +138,10 @@ async function loadTurnContext(
     })
   );
 
-  // 4. Determine position (pro = player1 is pro side for MVP)
-  const position: "pro" | "contra" =
-    playerId === game.player1Id ? "pro" : "contra";
+  // 4. Determine the speaker's debate side from the stored assignment. The
+  // opponent always argues the opposite side. Unknown/legacy values fall back
+  // to 'pro' for player 1, matching games created before the spin existed.
+  const position = positionForPlayer(game, playerId);
 
   return {
     ok: true,
