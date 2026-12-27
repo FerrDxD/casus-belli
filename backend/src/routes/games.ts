@@ -1,11 +1,24 @@
 import { Hono } from "hono";
 import { getSession } from "../middleware/auth.js";
 import { db } from "../db/client.js";
-import { games, kingdomState } from "../db/schema.js";
+import { games, kingdomState, users } from "../db/schema.js";
 import { eq } from "drizzle-orm";
 import { randomInt, randomUUID } from "node:crypto";
 
 const gamesRouter = new Hono();
+
+/**
+ * A logged-in player's kingdom name is locked to the one set at registration;
+ * guests (or legacy accounts without a stored name) keep the free-form name
+ * from the request body.
+ */
+export function resolvePlayer1KingdomName(
+  accountKingdomName: string | null | undefined,
+  bodyKingdomName: string
+): string {
+  const locked = accountKingdomName?.trim();
+  return locked ? locked : bodyKingdomName;
+}
 
 // POST /api/games — create a new game
 gamesRouter.post("/", async (c) => {
@@ -42,6 +55,21 @@ gamesRouter.post("/", async (c) => {
     const ownerUserId = getSession(c)?.userId ?? null;
     const guestSessionId = ownerUserId ? null : c.get("guestSessionId") ?? null;
 
+    // Lock the kingdom name to the account's registered name when logged in,
+    // regardless of what the client sent.
+    let accountKingdomName: string | null = null;
+    if (ownerUserId) {
+      const [account] = await db
+        .select({ kingdomName: users.kingdomName })
+        .from(users)
+        .where(eq(users.id, ownerUserId));
+      accountKingdomName = account?.kingdomName ?? null;
+    }
+    const player1KingdomName = resolvePlayer1KingdomName(
+      accountKingdomName,
+      body.player1KingdomName
+    );
+
     // Roll the player's debate side on the server. The client spin only
     // animates toward this stored value, so the spin, the judge prompt, the
     // AI opponent and the in-game banner always agree. Player 1 still takes
@@ -60,7 +88,7 @@ gamesRouter.post("/", async (c) => {
         player1Position,
         player1Id,
         player2Id,
-        player1KingdomName: body.player1KingdomName,
+        player1KingdomName,
         player2KingdomName: body.player2KingdomName || "Kingdom of the AI",
         player1KingdomColor: body.player1KingdomColor || "#e74c3c",
         player2KingdomColor: body.player2KingdomColor || "#3498db",

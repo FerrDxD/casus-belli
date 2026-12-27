@@ -5,6 +5,8 @@ export interface JudgeInput {
   position: "pro" | "contra";
   argument: string;
   history: Array<{ player: string; content: string }>;
+  /** When set, `argument` is a rebuttal aimed at this opponent argument. */
+  rebuttalTarget?: string;
 }
 
 // The provider answered 200 OK but with no text. Safe to retry.
@@ -259,9 +261,13 @@ export async function judgeArgument(input: JudgeInput): Promise<JudgeResult> {
           .join("\n")}`
       : "\n\nBelum ada histori argumen sebelumnya.";
 
+  const rebuttalText = input.rebuttalTarget
+    ? `\n\nIni adalah SANGGAHAN terhadap argumen lawan berikut:\n"${input.rebuttalTarget}"\nNilai terutama ketajaman bantahannya: apakah ia langsung menyerang poin lawan itu dengan bukti/logika (explicitly_counters_previous: true hanya jika benar-benar membantah poin tersebut; sanggahan yang meleset atau sekadar mengulang argumen sendiri bukan bantahan).`
+    : "";
+
   const prompt = `Topik debat: "${input.topic}"
 Posisi pemain: ${input.position === "pro" ? "PRO (mendukung)" : "KONTRA (menentang)"}
-Argumen yang diajukan: "${input.argument}"${historyText}
+Argumen yang diajukan: "${input.argument}"${historyText}${rebuttalText}
 
 Nilai argumen ini sesuai rubrik.`;
 

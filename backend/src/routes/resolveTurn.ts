@@ -12,8 +12,10 @@ import {
 } from "../services/ai.js";
 import {
   calculateCombat,
+  calculateRebuttalCombat,
   shiftTerritory,
   type CombatResult,
+  type RebuttalCombatResult,
   type UnitType,
 } from "../services/combat.js";
 
@@ -61,6 +63,14 @@ export interface TurnContext {
   enemyPlayerId: string;
   history: Array<{ player: string; content: string }>;
   position: "pro" | "contra";
+  /** Full argument rows (ids + kinds) for rebuttal targeting. Route-loaded only. */
+  argumentRows?: Array<{
+    id: string;
+    playerId: string;
+    content: string;
+    turnKind: string;
+    rebuttalOfId: string | null;
+  }>;
 }
 
 type ContextResult =
@@ -97,8 +107,11 @@ async function loadTurnContext(
       .where(eq(kingdomState.gameId, gameId)),
     db
       .select({
+        id: argumentsTable.id,
         playerId: argumentsTable.playerId,
         content: argumentsTable.content,
+        turnKind: argumentsTable.turnKind,
+        rebuttalOfId: argumentsTable.rebuttalOfId,
       })
       .from(argumentsTable)
       .where(eq(argumentsTable.gameId, gameId))
@@ -145,7 +158,15 @@ async function loadTurnContext(
 
   return {
     ok: true,
-    ctx: { game, myKingdom, enemyKingdom, enemyPlayerId, history, position },
+    ctx: {
+      game,
+      myKingdom,
+      enemyKingdom,
+      enemyPlayerId,
+      history,
+      position,
+      argumentRows: argHistory,
+    },
   };
 }
 
@@ -163,6 +184,9 @@ export interface ArgumentRecord {
   flaggedFallacy: string | null;
   unitTriggered: UnitType;
   damageDealt: number;
+  turnKind: string;
+  rebuttalOfId: string | null;
+  selfDamage: number;
 }
 
 export interface FinalizeTurnResult {
@@ -241,6 +265,9 @@ export function resolveTurnResult(opts: {
     flaggedFallacy: judgeResult.flagged_fallacy,
     unitTriggered: combat.unitTriggered,
     damageDealt: combat.totalDamage,
+    turnKind: "argument",
+    rebuttalOfId: null,
+    selfDamage: combat.selfDamage,
   };
 
   return {
@@ -254,6 +281,124 @@ export function resolveTurnResult(opts: {
     nextTurn,
     gameStatus: newStatus,
     argumentRecord,
+  };
+}
+
+export interface RebuttalTurnResult {
+  judgeResult: JudgeResult;
+  combat: RebuttalCombatResult;
+  newEnemyHp: number;
+  newMyHp: number;
+  newMyTerritory: number;
+  newEnemyTerritory: number;
+  newRound: number;
+  nextTurn: string;
+  gameStatus: "active" | "finished";
+  argumentRecord: ArgumentRecord;
+}
+
+/**
+ * A rebuttal may target only the opponent's latest main argument, exactly
+ * once. Returns an error message, or null when the target is legal.
+ */
+export function validateRebuttalTarget(
+  rows: TurnContext["argumentRows"],
+  enemyPlayerId: string,
+  targetArgumentId: string
+): string | null {
+  if (!rows) return "Rebuttal target unavailable";
+  const target = rows.find((r) => r.id === targetArgumentId);
+  if (!target) return "Rebuttal target not found";
+  if (target.playerId !== enemyPlayerId) {
+    return "Rebuttal must target an opponent argument";
+  }
+  if (target.turnKind === "rebuttal") return "Cannot rebut a rebuttal";
+  const latestOpponentArgument = [...rows]
+    .reverse()
+    .find(
+      (r) => r.playerId === enemyPlayerId && r.turnKind !== "rebuttal"
+    );
+  if (latestOpponentArgument?.id !== targetArgumentId) {
+    return "Rebuttal must target the opponent's latest argument";
+  }
+  const alreadyRebutted = rows.some(
+    (r) => r.turnKind === "rebuttal" && r.rebuttalOfId === targetArgumentId
+  );
+  if (alreadyRebutted) return "This argument was already rebutted";
+  return null;
+}
+
+/**
+ * Pure rebuttal resolution: cavalry damage (jackpot/hit) or boomerang
+ * self-damage. Never advances the round or consumes the main turn — the
+ * rebutting player keeps the turn afterwards. A boomerang can end the game.
+ */
+export function resolveRebuttalResult(opts: {
+  ctx: TurnContext;
+  playerId: string;
+  argument: string;
+  judgeResult: JudgeResult;
+  targetArgumentId: string;
+}): RebuttalTurnResult {
+  const { ctx, playerId, argument, judgeResult, targetArgumentId } = opts;
+  const { game, myKingdom, enemyKingdom } = ctx;
+
+  const combat = calculateRebuttalCombat(judgeResult, game.maxRounds);
+
+  const newEnemyHp = Math.max(0, enemyKingdom.hp - combat.damageToEnemy);
+  const newMyHp = Math.max(0, myKingdom.hp - combat.selfDamage);
+
+  const territory =
+    combat.selfDamage > 0
+      ? // Boomerang: territory swings to the enemy by the self-damage amount.
+        (() => {
+          const swung = shiftTerritory(
+            enemyKingdom.territoryPercent,
+            myKingdom.territoryPercent,
+            combat.selfDamage
+          );
+          return {
+            newMyTerritory: swung.newEnemyTerritory,
+            newEnemyTerritory: swung.newMyTerritory,
+          };
+        })()
+      : shiftTerritory(
+          myKingdom.territoryPercent,
+          enemyKingdom.territoryPercent,
+          combat.damageToEnemy
+        );
+
+  const gameStatus: "active" | "finished" =
+    newEnemyHp <= 0 || newMyHp <= 0 ? "finished" : "active";
+
+  return {
+    judgeResult,
+    combat,
+    newEnemyHp,
+    newMyHp,
+    newMyTerritory: territory.newMyTerritory,
+    newEnemyTerritory: territory.newEnemyTerritory,
+    newRound: game.roundNumber,
+    nextTurn: playerId,
+    gameStatus,
+    argumentRecord: {
+      gameId: game.id,
+      playerId,
+      roundNumber: game.roundNumber,
+      content: argument,
+      scoreLogika: judgeResult.logika,
+      scoreFactual: judgeResult.faktual,
+      scoreRelevansi: judgeResult.relevansi,
+      scoreRetorika: judgeResult.retorika,
+      explicitlyCountersPrevious: judgeResult.explicitly_counters_previous,
+      reasoning: judgeResult.reasoning ?? "",
+      flaggedFallacy: judgeResult.flagged_fallacy,
+      unitTriggered: combat.unitTriggered,
+      damageDealt: combat.damageToEnemy,
+      turnKind: "rebuttal",
+      rebuttalOfId: targetArgumentId,
+      selfDamage: combat.selfDamage,
+    },
   };
 }
 
@@ -304,6 +449,52 @@ export async function finalizeTurn(opts: {
         roundNumber: result.newRound,
         status: result.gameStatus,
       })
+      .where(eq(games.id, game.id)),
+  ]);
+
+  return result;
+}
+
+export async function finalizeRebuttal(opts: {
+  ctx: TurnContext;
+  playerId: string;
+  argument: string;
+  judgeResult: JudgeResult;
+  targetArgumentId: string;
+}): Promise<RebuttalTurnResult> {
+  const result = resolveRebuttalResult(opts);
+  const { game, enemyPlayerId } = opts.ctx;
+
+  await Promise.all([
+    db.insert(argumentsTable).values(result.argumentRecord),
+    db
+      .update(kingdomState)
+      .set({
+        hp: result.newMyHp,
+        territoryPercent: result.newMyTerritory,
+      })
+      .where(
+        and(
+          eq(kingdomState.gameId, game.id),
+          eq(kingdomState.playerId, opts.playerId)
+        )
+      ),
+    db
+      .update(kingdomState)
+      .set({
+        hp: result.newEnemyHp,
+        territoryPercent: result.newEnemyTerritory,
+      })
+      .where(
+        and(
+          eq(kingdomState.gameId, game.id),
+          eq(kingdomState.playerId, enemyPlayerId)
+        )
+      ),
+    // A rebuttal never consumes the main turn: only the status may change.
+    db
+      .update(games)
+      .set({ status: result.gameStatus })
       .where(eq(games.id, game.id)),
   ]);
 
@@ -442,6 +633,95 @@ resolveTurnRouter.post("/", async (c) => {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("Resolve turn error:", msg);
     return c.json({ error: `Failed to resolve turn: ${msg}` }, 500);
+  }
+});
+
+// POST /api/resolve-turn/rebuttal — optional side-turn interjection.
+// Player-only for now (the AI rebuts through its main turn). Judged as
+// cavalry: a strong rebuttal hits the enemy, a weak one boomerangs.
+resolveTurnRouter.post("/rebuttal", async (c) => {
+  try {
+    const body = await c.req.json<{
+      gameId: string;
+      playerId: string;
+      argument?: string;
+      targetArgumentId?: string;
+    }>();
+
+    if (!body.gameId || !body.playerId || !body.targetArgumentId) {
+      return c.json(
+        { error: "gameId, playerId and targetArgumentId are required" },
+        400
+      );
+    }
+
+    const loaded = await loadTurnContext(body.gameId, body.playerId);
+    if (!loaded.ok) {
+      return c.json({ error: loaded.error }, loaded.status);
+    }
+    const { ctx } = loaded;
+
+    if (ctx.game.mode !== "pvai" || body.playerId !== ctx.game.player1Id) {
+      return c.json(
+        { error: "Rebuttals are available to the human player only" },
+        400
+      );
+    }
+
+    const submitted = body.argument?.trim() ?? "";
+    if (!submitted) {
+      return c.json({ error: "Argument cannot be empty" }, 400);
+    }
+    const wordCount = submitted.split(/\s+/).length;
+    if (wordCount < 10 || wordCount > 80) {
+      return c.json(
+        {
+          error: `Rebuttal must be 10–80 words (got ${wordCount})`,
+        },
+        400
+      );
+    }
+
+    const targetError = validateRebuttalTarget(
+      ctx.argumentRows,
+      ctx.enemyPlayerId,
+      body.targetArgumentId
+    );
+    if (targetError) {
+      return c.json({ error: targetError }, 400);
+    }
+    const target = ctx.argumentRows!.find(
+      (r) => r.id === body.targetArgumentId
+    )!;
+
+    const judgeResult = await judgeArgument({
+      topic: ctx.game.topic,
+      position: ctx.position,
+      argument: submitted,
+      history: ctx.history,
+      rebuttalTarget: target.content,
+    });
+
+    const result = await finalizeRebuttal({
+      ctx,
+      playerId: body.playerId,
+      argument: submitted,
+      judgeResult,
+      targetArgumentId: body.targetArgumentId,
+    });
+
+    return c.json(result);
+  } catch (err) {
+    if (err instanceof EmptyAIResponseError) {
+      console.error("Rebuttal error:", err.message);
+      return c.json(
+        { error: "AI tidak memberi jawaban. Coba kirim sanggahan lagi." },
+        503
+      );
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error("Rebuttal error:", msg);
+    return c.json({ error: `Failed to resolve rebuttal: ${msg}` }, 500);
   }
 });
 

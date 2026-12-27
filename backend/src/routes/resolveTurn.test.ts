@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { positionForPlayer, resolveTurnResult } from "./resolveTurn.js";
+import {
+  positionForPlayer,
+  resolveTurnResult,
+  resolveRebuttalResult,
+  validateRebuttalTarget,
+} from "./resolveTurn.js";
 import type { TurnContext } from "./resolveTurn.js";
 import type { JudgeResult } from "../services/ai.js";
 import type { KingdomRow } from "./resolveTurn.js";
@@ -316,6 +321,117 @@ test("positionForPlayer gives player1 contra and the opponent pro when the spin 
 
   assert.equal(positionForPlayer(game, PLAYER1_ID), "contra");
   assert.equal(positionForPlayer(game, PLAYER2_ID), "pro");
+});
+
+const AI_ARG_ID = "44444444-4444-4444-4444-444444444444";
+
+function rebuttalContext(
+  overrides: Partial<TurnContext> = {}
+): TurnContext {
+  return context({
+    argumentRows: [
+      {
+        id: AI_ARG_ID,
+        playerId: PLAYER2_ID,
+        content: "Argumen AI terakhir.",
+        turnKind: "argument",
+        rebuttalOfId: null,
+      },
+    ],
+    ...overrides,
+  });
+}
+
+test("rebuttal hit damages the enemy and keeps the main turn and round", async () => {
+  const result = resolveRebuttalResult({
+    ctx: rebuttalContext(),
+    playerId: PLAYER1_ID,
+    argument: "Sanggahan singkat yang tajam.",
+    judgeResult: judgeResult({ logika: 8, faktual: 8, relevansi: 8, retorika: 8 }),
+    targetArgumentId: AI_ARG_ID,
+  });
+
+  assert.equal(result.combat.unitTriggered, "cavalry");
+  assert.equal(result.combat.outcome, "hit");
+  assert.equal(result.newEnemyHp, 95);
+  assert.equal(result.newMyHp, 100);
+  assert.equal(result.nextTurn, PLAYER1_ID, "rebuttal must not consume the turn");
+  assert.equal(result.newRound, 1, "rebuttal must not advance the round");
+  assert.equal(result.gameStatus, "active");
+  assert.equal(result.argumentRecord.turnKind, "rebuttal");
+  assert.equal(result.argumentRecord.rebuttalOfId, AI_ARG_ID);
+});
+
+test("rebuttal boomerang hurts the rebutting player instead of the enemy", async () => {
+  const result = resolveRebuttalResult({
+    ctx: rebuttalContext(),
+    playerId: PLAYER1_ID,
+    argument: "Sanggahan yang meleset jauh.",
+    judgeResult: judgeResult({ logika: 5, faktual: 5, relevansi: 5, retorika: 5 }),
+    targetArgumentId: AI_ARG_ID,
+  });
+
+  assert.equal(result.combat.outcome, "boomerang");
+  assert.equal(result.newEnemyHp, 100);
+  assert.equal(result.newMyHp, 90);
+  assert.equal(result.newMyTerritory, 45, "territory swings to the enemy");
+  assert.equal(result.newEnemyTerritory, 55);
+  assert.equal(result.argumentRecord.selfDamage, 10);
+  assert.equal(result.argumentRecord.damageDealt, 0);
+});
+
+test("rebuttal boomerang can kill the rebutting player and finishes the game", async () => {
+  const ctx = rebuttalContext({
+    myKingdom: { ...context().myKingdom, hp: 10 },
+  });
+  const result = resolveRebuttalResult({
+    ctx,
+    playerId: PLAYER1_ID,
+    argument: "Sanggahan nekat di ambang kalah.",
+    judgeResult: judgeResult({ logika: 4, faktual: 4, relevansi: 4, retorika: 4 }),
+    targetArgumentId: AI_ARG_ID,
+  });
+
+  assert.equal(result.newMyHp, 0);
+  assert.equal(result.gameStatus, "finished");
+});
+
+test("validateRebuttalTarget accepts only the latest opponent argument, once", async () => {
+  const rows = rebuttalContext().argumentRows!;
+  assert.equal(validateRebuttalTarget(rows, PLAYER2_ID, AI_ARG_ID), null);
+  assert.match(
+    validateRebuttalTarget(rows, PLAYER2_ID, "tidak-ada") ?? "",
+    /not found/
+  );
+
+  const already = [
+    ...rows,
+    {
+      id: "55555555-5555-5555-5555-555555555555",
+      playerId: PLAYER1_ID,
+      content: "Sanggahan pertama.",
+      turnKind: "rebuttal",
+      rebuttalOfId: AI_ARG_ID,
+    },
+  ];
+  assert.match(
+    validateRebuttalTarget(already, PLAYER2_ID, AI_ARG_ID) ?? "",
+    /already rebutted/
+  );
+
+  const ownArgument = [
+    {
+      id: "66666666-6666-6666-6666-666666666666",
+      playerId: PLAYER1_ID,
+      content: "Argumen pemain sendiri.",
+      turnKind: "argument" as const,
+      rebuttalOfId: null,
+    },
+  ];
+  assert.match(
+    validateRebuttalTarget(ownArgument, PLAYER2_ID, ownArgument[0].id) ?? "",
+    /opponent argument/
+  );
 });
 
 test("positionForPlayer falls back to player1 pro for legacy or unknown stored values", async () => {

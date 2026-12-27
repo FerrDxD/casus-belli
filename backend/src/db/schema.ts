@@ -103,6 +103,11 @@ export const argumentsTable = pgTable(
     flaggedFallacy: text("flagged_fallacy"),
     unitTriggered: unitTypeEnum("unit_triggered").notNull(),
     damageDealt: integer("damage_dealt").notNull(),
+    // Rebuttal rows: 'rebuttal' turns target one opponent argument and may
+    // boomerang (selfDamage > 0, damageDealt = 0).
+    turnKind: text("turn_kind").notNull().default("argument"),
+    rebuttalOfId: uuid("rebuttal_of_id"),
+    selfDamage: integer("self_damage").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table: any) => [

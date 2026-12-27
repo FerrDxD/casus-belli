@@ -9,6 +9,17 @@ export interface CombatResult {
   artilleryPower: number;
   artilleryTriggered: boolean;
   totalDamage: number;
+  /** Self-inflicted damage (rebuttal boomerang). 0 for normal turns. */
+  selfDamage: number;
+}
+
+export type RebuttalOutcome = "jackpot" | "hit" | "boomerang";
+
+export interface RebuttalCombatResult extends CombatResult {
+  outcome: RebuttalOutcome;
+  /** Mean of the four judge axes, 0–10. */
+  finalScore: number;
+  damageToEnemy: number;
 }
 
 /**
@@ -66,6 +77,72 @@ export function calculateCombat(
     artilleryPower,
     artilleryTriggered,
     totalDamage: Math.max(1, scaledDamage),
+    selfDamage: 0,
+  };
+}
+
+/** Flat HP the rebutting player loses on a boomerang (max HP is 100). */
+export const REBUTTAL_BOOMERANG_SELF_DAMAGE = 10;
+
+/**
+ * Cavalry rebuttal outcome from the judge's mean score across the four axes:
+ * - finalScore > 9: jackpot — double cavalry damage
+ * - 7 ≤ finalScore ≤ 9: hit — normal cavalry damage
+ * - finalScore < 7: boomerang — no damage to the enemy, the rebutting player
+ *   takes REBUTTAL_BOOMERANG_SELF_DAMAGE (which can be lethal).
+ *
+ * Rebuttal base damage is capped at half of a full-turn top hit
+ * (100 / maxRounds), so even a jackpot can never exceed one normal turn.
+ */
+export function calculateRebuttalCombat(
+  scores: JudgeResult,
+  maxRounds: number
+): RebuttalCombatResult {
+  const infantryPower = ((scores.logika + scores.relevansi) / 2) * 10;
+  const cavalryPower =
+    scores.retorika * 10 * (scores.explicitly_counters_previous ? 1.5 : 1.0);
+  const finalScore =
+    (scores.logika + scores.faktual + scores.relevansi + scores.retorika) / 4;
+
+  const rounds = Math.max(1, maxRounds);
+  const topTurnDamage = 100 / rounds;
+  const maxRebuttalDamage = Math.max(1, Math.round(topTurnDamage * 0.5));
+  const baseDamage = Math.max(
+    1,
+    Math.min(
+      maxRebuttalDamage,
+      Math.round((Math.min(80, cavalryPower) / 80) * topTurnDamage)
+    )
+  );
+
+  let outcome: RebuttalOutcome;
+  let damageToEnemy: number;
+  let selfDamage: number;
+  if (finalScore > 9) {
+    outcome = "jackpot";
+    damageToEnemy = baseDamage * 2;
+    selfDamage = 0;
+  } else if (finalScore >= 7) {
+    outcome = "hit";
+    damageToEnemy = baseDamage;
+    selfDamage = 0;
+  } else {
+    outcome = "boomerang";
+    damageToEnemy = 0;
+    selfDamage = REBUTTAL_BOOMERANG_SELF_DAMAGE;
+  }
+
+  return {
+    unitTriggered: "cavalry",
+    infantryPower,
+    cavalryPower,
+    artilleryPower: 0,
+    artilleryTriggered: false,
+    totalDamage: damageToEnemy,
+    selfDamage,
+    outcome,
+    finalScore,
+    damageToEnemy,
   };
 }
 

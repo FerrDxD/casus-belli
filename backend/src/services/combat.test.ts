@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calculateCombat, shiftTerritory } from "./combat.js";
+import {
+  calculateCombat,
+  calculateRebuttalCombat,
+  shiftTerritory,
+  REBUTTAL_BOOMERANG_SELF_DAMAGE,
+} from "./combat.js";
 import type { JudgeResult } from "./ai.js";
 
 function scores(overrides: Partial<JudgeResult> = {}): JudgeResult {
@@ -63,6 +68,46 @@ test("territory shifts by half of the damage", () => {
     newMyTerritory: 62.5,
     newEnemyTerritory: 37.5,
   });
+});
+
+test("rebuttal jackpot (mean > 9) deals double the capped cavalry damage", () => {
+  // maxRounds 10 -> top turn damage 10, rebuttal cap 5, jackpot 10.
+  const r = calculateRebuttalCombat(scores(), 10);
+  assert.equal(r.finalScore, 10);
+  assert.equal(r.outcome, "jackpot");
+  assert.equal(r.unitTriggered, "cavalry");
+  assert.equal(r.damageToEnemy, 10);
+  assert.equal(r.selfDamage, 0);
+});
+
+test("rebuttal in the 7–9 band hits for the capped cavalry damage", () => {
+  const r = calculateRebuttalCombat(
+    scores({ logika: 8, faktual: 8, relevansi: 8, retorika: 8 }),
+    10
+  );
+  assert.equal(r.finalScore, 8);
+  assert.equal(r.outcome, "hit");
+  assert.equal(r.damageToEnemy, 5);
+  assert.equal(r.selfDamage, 0);
+});
+
+test("rebuttal below 7 boomerangs for flat self-damage and no enemy damage", () => {
+  const r = calculateRebuttalCombat(
+    scores({ logika: 6, faktual: 6, relevansi: 6, retorika: 6 }),
+    10
+  );
+  assert.equal(r.finalScore, 6);
+  assert.equal(r.outcome, "boomerang");
+  assert.equal(r.damageToEnemy, 0);
+  assert.equal(r.selfDamage, REBUTTAL_BOOMERANG_SELF_DAMAGE);
+});
+
+test("rebuttal finalScore of exactly 9 is a hit, not a jackpot", () => {
+  const r = calculateRebuttalCombat(
+    scores({ logika: 9, faktual: 9, relevansi: 9, retorika: 9 }),
+    10
+  );
+  assert.equal(r.outcome, "hit");
 });
 
 test("territory stays inside 0–100", () => {
