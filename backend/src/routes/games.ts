@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { getSession } from "../middleware/auth.js";
 import { db } from "../db/client.js";
 import { games, kingdomState } from "../db/schema.js";
 import { eq } from "drizzle-orm";
@@ -36,6 +37,11 @@ gamesRouter.post("/", async (c) => {
     // Never use the string "ai" because player_id is a UUID column.
     const player2Id = randomUUID();
 
+    // Tie the game to the caller's account or guest session (if any) so it can
+    // be listed or claimed after a guest → account upgrade.
+    const ownerUserId = getSession(c)?.userId ?? null;
+    const guestSessionId = ownerUserId ? null : c.get("guestSessionId") ?? null;
+
     const [game] = await db
       .insert(games)
       .values({
@@ -52,6 +58,8 @@ gamesRouter.post("/", async (c) => {
         player2KingdomColor: body.player2KingdomColor || "#3498db",
         currentTurn: player1Id,
         maxRounds,
+        ownerUserId,
+        guestSessionId,
       })
       .returning();
 
