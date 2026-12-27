@@ -1,4 +1,10 @@
 import type { Game, KingdomState, JudgeResult, CombatResult } from './api.js';
+import {
+  claimGuestCampaignProgress,
+  loadCampaignProgress,
+  saveCampaignProgress,
+  type ProgressOwner,
+} from './campaignStorage.js';
 
 export type Phase = 'home' | 'create' | 'game' | 'finished' | 'campaign';
 
@@ -29,9 +35,37 @@ class GameStore {
   winner = $state<'player' | 'ai' | 'draw' | null>(null);
   campaignPreset = $state<CampaignPreset | null>(null);
   conqueredKingdoms = $state<string[]>([]);
+  progressOwner = $state<ProgressOwner | null>(null);
 
   get isMyTurn() {
     return this.game?.currentTurn === this.myPlayerId;
+  }
+
+  // Bind campaign progress to the active identity. Switching guest → account
+  // claims the progress made as a guest; switching to guest loads the guest
+  // bucket (empty after a claim), while the account bucket stays intact.
+  setProgressOwner(owner: ProgressOwner | null) {
+    if (!owner) {
+      this.progressOwner = null;
+      return;
+    }
+    if (this.progressOwner === owner) return;
+
+    const previous = this.progressOwner;
+    this.progressOwner = owner;
+
+    if (owner !== 'guest' && previous === 'guest') {
+      // Flush in-memory guest progress first so it is included in the claim.
+      saveCampaignProgress('guest', this.conqueredKingdoms);
+      this.conqueredKingdoms = claimGuestCampaignProgress(owner.slice('user:'.length));
+    } else {
+      this.conqueredKingdoms = loadCampaignProgress(owner);
+    }
+  }
+
+  persistProgress() {
+    if (!this.progressOwner) return;
+    saveCampaignProgress(this.progressOwner, this.conqueredKingdoms);
   }
 
   navigateTo(p: Phase) {
@@ -97,6 +131,7 @@ class GameStore {
       if (this.winner === 'player' && this.campaignPreset) {
         if (!this.conqueredKingdoms.includes(this.campaignPreset.aiKingdomName)) {
           this.conqueredKingdoms = [...this.conqueredKingdoms, this.campaignPreset.aiKingdomName];
+          this.persistProgress();
         }
       }
 
