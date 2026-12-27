@@ -174,6 +174,25 @@ export interface CombatResult {
   artilleryPower: number;
   artilleryTriggered: boolean;
   totalDamage: number;
+  selfDamage: number;
+}
+
+export interface RebuttalCombatResult extends CombatResult {
+  outcome: 'jackpot' | 'hit' | 'boomerang';
+  finalScore: number;
+  damageToEnemy: number;
+}
+
+export interface RebuttalResponse {
+  judgeResult: JudgeResult;
+  combat: RebuttalCombatResult;
+  newEnemyHp: number;
+  newMyHp: number;
+  newMyTerritory: number;
+  newEnemyTerritory: number;
+  newRound: number;
+  nextTurn: string;
+  gameStatus: 'active' | 'finished';
 }
 
 export interface ResolveTurnResponse {
@@ -251,6 +270,17 @@ export const api = {
   resolveTurn: (payload: { gameId: string; playerId: string; argument?: string }) =>
     request<ResolveTurnResponse & { argument?: string }>(
       '/api/resolve-turn',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      TURN_TIMEOUT_MS
+    ),
+
+  // Optional side-turn rebuttal of the opponent's latest argument.
+  rebuttalTurn: (payload: { gameId: string; playerId: string; argument: string }) =>
+    request<RebuttalResponse>(
+      '/api/resolve-turn/rebuttal',
       {
         method: 'POST',
         body: JSON.stringify(payload),

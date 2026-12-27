@@ -30,6 +30,25 @@
   let revealCombat = $state<CombatResult | null>(null);
   let autoSpeakAI = $state(true);
 
+  // Optional rebuttal: one side-turn interjection against the opponent's
+  // latest argument. Available only while the newest chronicle entry is that
+  // argument and it has not been rebutted yet.
+  let rebuttalText = $state('');
+  let rebuttalLoading = $state(false);
+  let rebuttalOpen = $state(false);
+  let rebuttalError = $state('');
+  const lastHistoryEntry = $derived(gs.history[gs.history.length - 1]);
+  const canRebut = $derived(
+    gs.isMyTurn &&
+      !aiThinking &&
+      !!lastHistoryEntry?.isAI &&
+      lastHistoryEntry.kind !== 'rebuttal'
+  );
+  const rebuttalWords = $derived(
+    rebuttalText.trim() === '' ? 0 : rebuttalText.trim().split(/\s+/).length
+  );
+  const rebuttalValid = $derived(rebuttalWords >= 10 && rebuttalWords <= 80);
+
   const SCORE_REVEAL_MS = 3800;
   let revealTimeout: ReturnType<typeof setTimeout> | undefined;
   let revealResolve: (() => void) | null = null;
@@ -228,6 +247,50 @@
     finishAITurn(fetchAITurn());
   }
 
+  async function submitRebuttal() {
+    if (rebuttalLoading || !rebuttalValid || !gs.game) return;
+
+    const submitted = rebuttalText.trim();
+    rebuttalLoading = true;
+    rebuttalError = '';
+
+    try {
+      const res = await api.rebuttalTurn({
+        gameId: gs.game.id,
+        playerId: gs.myPlayerId,
+        argument: submitted,
+      });
+
+      const entry: HistoryEntry = {
+        player: gs.game.player1KingdomName,
+        content: submitted,
+        judgeResult: res.judgeResult,
+        combat: res.combat,
+        isAI: false,
+        kind: 'rebuttal',
+      };
+
+      gs.applyRebuttalResult(
+        entry,
+        res.newMyHp,
+        res.newEnemyHp,
+        res.newMyTerritory,
+        res.newEnemyTerritory,
+        res.gameStatus
+      );
+
+      rebuttalText = '';
+      rebuttalOpen = false;
+      revealJudge = res.judgeResult;
+      revealCombat = res.combat;
+      showScoreReveal = true;
+    } catch (e: unknown) {
+      rebuttalError = e instanceof Error ? e.message : 'Sanggahan gagal dikirim';
+    } finally {
+      rebuttalLoading = false;
+    }
+  }
+
   function unitLabel(type: string) {
     return type === 'infantry' ? '⚔ Infanteri' : type === 'cavalry' ? '🐴 Kavaleri' : '💣 Artileri';
   }
@@ -329,6 +392,58 @@
     <!-- Left Column: Command Desk / Argument Writing -->
     <div class="command-column">
       {#if gs.isMyTurn && !aiThinking}
+        {#if canRebut}
+          <div class="rebuttal-desk">
+            <div class="rebuttal-head">
+              <span class="rebuttal-ico">🗣</span>
+              <div>
+                <h3 class="rebuttal-title">Sanggah argumen lawan?</h3>
+                <p class="rebuttal-stakes">
+                  Opsional — tidak menghabiskan giliranmu. Nilai hakim &gt;9: damage kavaleri 2× ·
+                  7–9: damage normal · &lt;7: boomerang, HP-mu −10.
+                </p>
+              </div>
+            </div>
+            {#if rebuttalOpen}
+              <textarea
+                class="rebuttal-textarea"
+                rows="3"
+                bind:value={rebuttalText}
+                placeholder="Bantah langsung poin lawan di atas… (10–80 kata)"
+                disabled={rebuttalLoading}
+              ></textarea>
+              <div class="rebuttal-actions">
+                <button
+                  type="button"
+                  class="btn-rebuttal-submit"
+                  onclick={submitRebuttal}
+                  disabled={!rebuttalValid || rebuttalLoading}
+                >
+                  {rebuttalLoading ? 'Hakim menilai…' : `🐴 Serang Balik (${rebuttalWords}/80 kata)`}
+                </button>
+                <button
+                  type="button"
+                  class="btn-rebuttal-cancel"
+                  onclick={() => { rebuttalOpen = false; rebuttalText = ''; rebuttalError = ''; }}
+                  disabled={rebuttalLoading}
+                >
+                  Lewati
+                </button>
+              </div>
+              {#if rebuttalError}
+                <p class="rebuttal-error" role="alert">{rebuttalError}</p>
+              {/if}
+            {:else}
+              <button
+                type="button"
+                class="btn-rebuttal-open"
+                onclick={() => (rebuttalOpen = true)}
+              >
+                🗣 Sanggah sekarang
+              </button>
+            {/if}
+          </div>
+        {/if}
         <ArgumentInput
           bind:argument
           {loading}
@@ -423,7 +538,14 @@
                   <span class="unit-badge {entry.combat.unitTriggered}">
                     {unitLabel(entry.combat.unitTriggered)}
                   </span>
-                  <span class="damage-tag">-{entry.combat.totalDamage} HP</span>
+                  {#if entry.kind === 'rebuttal'}
+                    <span class="damage-tag">🗣 Sanggahan</span>
+                  {/if}
+                  {#if entry.combat.selfDamage > 0}
+                    <span class="damage-tag">🪃 Boomerang −{entry.combat.selfDamage} HP dirimu</span>
+                  {:else}
+                    <span class="damage-tag">-{entry.combat.totalDamage} HP</span>
+                  {/if}
                   <button
                     type="button"
                     class="btn-speak-arg"
@@ -700,6 +822,67 @@
     z-index: 5;
     align-items: start;
   }
+
+  /* Rebuttal side-turn desk */
+  .rebuttal-desk {
+    background: linear-gradient(180deg, rgba(46, 24, 24, 0.9) 0%, rgba(26, 18, 24, 0.95) 100%);
+    border: 1px dashed rgba(231, 76, 60, 0.45);
+    border-radius: var(--radius-lg);
+    padding: 1.1rem 1.25rem;
+    margin-bottom: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .rebuttal-head { display: flex; gap: 0.7rem; align-items: flex-start; }
+  .rebuttal-ico { font-size: 1.4rem; }
+  .rebuttal-title {
+    font-family: var(--font-title);
+    font-size: 0.95rem;
+    letter-spacing: 0.08em;
+    color: #f08080;
+  }
+  .rebuttal-stakes {
+    font-family: var(--font-lore);
+    font-size: 0.8rem;
+    color: rgba(232, 213, 163, 0.72);
+    line-height: 1.5;
+    margin-top: 0.2rem;
+  }
+  .rebuttal-textarea {
+    background: rgba(10, 10, 20, 0.75);
+    border: 1px solid rgba(245, 200, 66, 0.25);
+    border-radius: var(--radius-md);
+    padding: 0.6rem 0.75rem;
+    color: var(--parchment);
+    font-family: var(--font-lore);
+    font-size: 0.9rem;
+    resize: vertical;
+    outline: none;
+  }
+  .rebuttal-actions { display: flex; gap: 0.5rem; align-items: center; }
+  .btn-rebuttal-open, .btn-rebuttal-submit {
+    background: rgba(231, 76, 60, 0.16);
+    border: 1px solid rgba(231, 76, 60, 0.5);
+    border-radius: 999px;
+    padding: 0.4rem 1rem;
+    color: #f5a08a;
+    font-family: var(--font-title);
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+  }
+  .btn-rebuttal-submit:disabled, .btn-rebuttal-open:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-rebuttal-cancel {
+    background: none;
+    border: none;
+    color: var(--parchment-dark);
+    font-family: var(--font-title);
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+  .rebuttal-error { color: #f08080; font-size: 0.8rem; }
 
   /* Command Desk & AI Thinking */
   .command-column {

@@ -93,6 +93,12 @@
       </div>
     </div>
 
+    {#if combat.selfDamage > 0}
+      <div class="fallacy-tag">
+        🪃 Boomerang! Sanggahanmu meleset — HP-mu sendiri −{combat.selfDamage} dan lawan tidak terluka.
+      </div>
+    {/if}
+
     {#if judgeResult.explicitly_counters_previous}
       <div class="bonus-tag">
         ⚡ Rebuttal Bonus! Argumenmu secara eksplisit membantah lawan (+50% Kavaleri)

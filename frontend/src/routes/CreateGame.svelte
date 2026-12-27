@@ -2,6 +2,7 @@
   import { api } from '../lib/api.js';
   import type { Game, KingdomState } from '../lib/api.js';
   import { gs } from '../lib/gameState.svelte.js';
+  import { auth } from '../lib/auth.svelte.js';
   import SideSpin from '../components/SideSpin.svelte';
 
   const KINGDOM_COLORS = [
@@ -24,6 +25,15 @@
 
   let topic = $state(gs.campaignPreset?.topic || '');
   let kingdomName = $state('');
+
+  // Logged-in players keep the kingdom name chosen at registration — it is
+  // locked here (and enforced server-side). Guests pick freely per game.
+  const lockedKingdomName = $derived(
+    auth.status === 'user' ? (auth.user?.kingdomName ?? '') : ''
+  );
+  $effect(() => {
+    if (lockedKingdomName) kingdomName = lockedKingdomName;
+  });
   let aiKingdomName = $state(gs.campaignPreset?.aiKingdomName || 'Kekaisaran Umbra');
   let myColor = $state('#e74c3c');
   let aiColor = $state(gs.campaignPreset?.aiColor || '#3498db');
@@ -241,9 +251,14 @@
               bind:value={kingdomName}
               placeholder="Kerajaan Emas..."
               maxlength={30}
+              readonly={lockedKingdomName !== ''}
+              aria-readonly={lockedKingdomName !== ''}
             />
             <div class="input-accent" style="background:var(--k-color)"></div>
           </div>
+          {#if lockedKingdomName}
+            <p class="locked-name-note">🔒 Nama dari akunmu — tidak bisa diubah di sini.</p>
+          {/if}
 
           <label class="rpg-label" for="my-color-grid">Lambang Warna</label>
           <div class="color-grid" id="my-color-grid">
@@ -872,6 +887,14 @@
   }
 
   .input-wrapper:focus-within .input-accent { opacity: 1; }
+
+  .input-wrapper input[readonly] { opacity: 0.75; cursor: not-allowed; }
+
+  .locked-name-note {
+    font-size: 0.72rem;
+    color: var(--parchment-dark);
+    margin-top: 0.35rem;
+  }
 
   /* Color swatches */
   .color-grid {

@@ -14,6 +14,8 @@ export interface HistoryEntry {
   judgeResult: JudgeResult;
   combat: CombatResult;
   isAI: boolean;
+  /** 'rebuttal' entries are optional side-turn interjections, not main turns. */
+  kind?: 'argument' | 'rebuttal';
 }
 
 export interface CampaignPreset {
@@ -135,6 +137,45 @@ class GameStore {
         }
       }
 
+      this.phase = 'finished';
+    }
+  }
+
+  // A rebuttal never consumes the main turn or advances the round. It may
+  // damage the enemy (hit/jackpot) or boomerang onto the player's own HP —
+  // which can end the game as a defeat.
+  applyRebuttalResult(
+    entry: HistoryEntry,
+    nextMyHp: number,
+    nextEnemyHp: number,
+    nextMyTerritory: number,
+    nextEnemyTerritory: number,
+    gameStatus: 'active' | 'finished'
+  ) {
+    this.history = [...this.history, entry];
+
+    if (this.game) {
+      this.game = { ...this.game, status: gameStatus };
+    }
+    if (this.player1Kingdom) {
+      this.player1Kingdom = {
+        ...this.player1Kingdom,
+        hp: nextMyHp,
+        territoryPercent: nextMyTerritory,
+      };
+    }
+    if (this.player2Kingdom) {
+      this.player2Kingdom = {
+        ...this.player2Kingdom,
+        hp: nextEnemyHp,
+        territoryPercent: nextEnemyTerritory,
+      };
+    }
+
+    if (gameStatus === 'finished') {
+      const myHp = this.player1Kingdom?.hp ?? 0;
+      const enemyHp = this.player2Kingdom?.hp ?? 0;
+      this.winner = myHp > enemyHp ? 'player' : enemyHp > myHp ? 'ai' : 'draw';
       this.phase = 'finished';
     }
   }
