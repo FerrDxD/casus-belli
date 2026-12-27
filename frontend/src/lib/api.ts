@@ -1,12 +1,41 @@
+import { getGuestSessionId, getToken } from './authStorage.js';
+
 export const BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
-// GET requests with the same path share one in-flight promise. Mutations
-// (createGame, resolveTurn) are intentionally never deduplicated.
+// Error carrying the HTTP status so callers can react to 401 (expired token).
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+// GET requests with the same path and identity share one in-flight promise.
+// Mutations (createGame, resolveTurn) are intentionally never deduplicated.
 const inFlightGets = new Map<string, Promise<unknown>>();
+
+// Let the auth store react when a stored token is rejected by the backend.
+// Kept as a hook so this module never imports the reactive store (no cycle).
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 // A turn can include an AI call (backend timeout 60s), so allow extra room.
 const TURN_TIMEOUT_MS = 75_000;
+
+function identityHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const guestId = getGuestSessionId();
+  if (guestId) headers['X-Guest-Session'] = guestId;
+  return headers;
+}
 
 async function request<T>(
   path: string,
@@ -14,9 +43,12 @@ async function request<T>(
   timeoutMs = DEFAULT_TIMEOUT_MS
 ): Promise<T> {
   const method = (options?.method ?? 'GET').toUpperCase();
+  const identity = identityHeaders();
+  // Identity is part of the key so a guest response is never reused after login.
+  const cacheKey = `${identity.Authorization ?? ''}|${identity['X-Guest-Session'] ?? ''}|${path}`;
 
   if (method === 'GET') {
-    const pending = inFlightGets.get(path);
+    const pending = inFlightGets.get(cacheKey);
     if (pending) return pending as Promise<T>;
   }
 
@@ -31,6 +63,7 @@ async function request<T>(
         // Only declare a JSON body when there is one. A Content-Type on GET
         // triggers an unnecessary CORS preflight on cross-origin deployments.
         headers: {
+          ...identity,
           ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
           ...(options?.headers ?? {}),
         },
@@ -38,7 +71,7 @@ async function request<T>(
       });
 
       const text = await res.text();
-      let data: { error?: string } | null = null;
+      let data: { error?: string; message?: string } | null = null;
       try {
         data = text ? JSON.parse(text) : null;
       } catch {
@@ -46,7 +79,15 @@ async function request<T>(
       }
 
       if (!res.ok) {
-        throw new Error(data?.error || `HTTP ${res.status}`);
+        // Auth endpoints report credential errors themselves; for anything
+        // else a 401 means the stored token is stale.
+        if (res.status === 401 && !path.startsWith('/api/auth/') && unauthorizedHandler) {
+          unauthorizedHandler();
+        }
+        throw new ApiError(
+          data?.error || data?.message || `HTTP ${res.status}`,
+          res.status
+        );
       }
       return data as T;
     } catch (err) {
@@ -60,9 +101,9 @@ async function request<T>(
   })();
 
   if (method === 'GET') {
-    inFlightGets.set(path, run);
+    inFlightGets.set(cacheKey, run);
     run.finally(() => {
-      if (inFlightGets.get(path) === run) inFlightGets.delete(path);
+      if (inFlightGets.get(cacheKey) === run) inFlightGets.delete(cacheKey);
     }).catch(() => {});
   }
 
@@ -144,7 +185,57 @@ export interface ResolveTurnResponse {
   gameStatus: 'active' | 'finished';
 }
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  kingdomName: string;
+  kingdomColor: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+export interface AuthStatusResponse {
+  authenticated: boolean;
+  type: 'user' | 'guest' | 'none';
+  userId?: string;
+  guestSessionId?: string;
+}
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+  upgradeFromGuest?: string;
+}
+
+export interface RegisterApiPayload {
+  email: string;
+  displayName: string;
+  password: string;
+  kingdomName?: string;
+  upgradeFromGuest?: string;
+}
+
 export const api = {
+  authStatus: () => request<AuthStatusResponse>('/api/auth/status'),
+
+  authMe: () => request<{ user: AuthUser }>('/api/auth/me'),
+
+  login: (payload: LoginPayload) =>
+    request<AuthResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  register: (payload: RegisterApiPayload) =>
+    request<AuthResponse>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   createGame: (payload: CreateGamePayload) =>
     request<GameResponse>('/api/games', {
       method: 'POST',
