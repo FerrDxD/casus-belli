@@ -1,5 +1,6 @@
 <script lang="ts">
   import { gs, type CampaignPreset } from '../lib/gameState.svelte.js';
+  import { auth } from '../lib/auth.svelte.js';
 
   const CAMPAIGN_KINGDOMS: CampaignPreset[] = [
     {
@@ -105,6 +106,30 @@
         <div class="prog-track">
           <div class="prog-fill" style="width: {progressPercent}%"></div>
         </div>
+
+        <!-- Progress gate: guests can play the campaign, but only an account
+             keeps the progress. The wall appears here, never at game start. -->
+        {#if !auth.isAuthenticated}
+          <div class="guest-progress-gate">
+            <div class="gate-copy">
+              <span class="gate-title">Mode Tamu — progres belum tersimpan permanen</span>
+              <span class="gate-sub">Masuk atau daftar untuk menyimpan progres penaklukanmu.</span>
+            </div>
+            <button
+              type="button"
+              class="gate-btn"
+              onclick={() => auth.openAuth('login', 'progress')}
+            >
+              Masuk / Daftar
+            </button>
+          </div>
+        {:else}
+          <div class="saved-progress-note">
+            <span aria-hidden="true">✓</span>
+            <span>Progres tersimpan di perangkat ini untuk akunmu.</span>
+          </div>
+        {/if}
+
         {#if conqueredCount === CAMPAIGN_KINGDOMS.length}
           <div class="grand-title-badge">
             👑 GELAR SUPREMA: KAISAR RETORIKA ABADI 👑
@@ -349,6 +374,77 @@
     font-family: var(--font-lore);
     color: rgba(232, 213, 163, 0.5);
     font-style: italic;
+  }
+
+  .guest-progress-gate {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+    margin-top: 4px;
+    padding: 0.65rem 0.75rem 0.65rem 0.9rem;
+    border-radius: 10px;
+    background: rgba(245, 200, 66, 0.06);
+    border: 1px solid rgba(245, 200, 66, 0.22);
+    text-align: left;
+  }
+
+  .gate-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 180px;
+    flex: 1;
+  }
+
+  .gate-title {
+    font-family: var(--font-title);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--gold-bright);
+  }
+
+  .gate-sub {
+    font-size: 0.74rem;
+    line-height: 1.45;
+    color: rgba(232, 213, 163, 0.65);
+  }
+
+  .gate-btn {
+    flex-shrink: 0;
+    padding: 0.48rem 0.95rem;
+    border-radius: 100px;
+    border: 1px solid rgba(245, 200, 66, 0.55);
+    background: linear-gradient(135deg, #d4a017, #f5c842);
+    color: #1a0e00;
+    font-family: var(--font-title);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: transform 0.2s var(--ease-out), box-shadow 0.2s;
+  }
+
+  .gate-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 0 18px rgba(245, 200, 66, 0.35);
+  }
+
+  .gate-btn:focus-visible {
+    outline: 2px solid var(--gold-bright);
+    outline-offset: 2px;
+  }
+
+  .saved-progress-note {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 2px;
+    font-size: 0.72rem;
+    color: rgba(46, 204, 113, 0.85);
   }
 
   .grand-title-badge {
